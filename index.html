@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Space Rogue Disk Patcher</title>
+<meta name="description" content="Apply optional patches to your own Space Rogue (Apple II, Origin 1989) disk image in the browser. English, 한국어, 日本語.">
+<meta property="og:title" content="Space Rogue Disk Patcher">
+<meta property="og:description" content="Drop your Space Rogue (Apple II) disk image, pick patches, download. Runs entirely in your browser.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='3' fill='%2318202b'/%3E%3Crect x='9' y='2' width='14' height='9' rx='1' fill='%23c9ced6'/%3E%3Crect x='7' y='17' width='18' height='11' rx='1' fill='%23f7f8fa'/%3E%3Crect x='10' y='20' width='12' height='2' fill='%232753c9'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;700&family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Sans+JP:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one top-to-bottom workbench — disk slot → patch groups → sticky export bar */
+:root {
+  --bg: #f3f5f8;
+  --panel: #ffffff;
+  --ink: #18202b;
+  --muted: #5b6676;
+  --line: #d6dce5;
+  --chip: #edf0f4;
+  --accent: #2753c9;
+  --accent-soft: #e6ecfb;
+  --on-accent: #ffffff;
+  --btn-off: #b9c2cf;
+  --ok: #1d7a46;  --ok-soft: #e3f3ea;
+  --warn: #9a5b00; --warn-soft: #fbf0dc;
+  --bad: #b3261e; --bad-soft: #fbe5e3;
+  --f-display: "Space Grotesk", var(--f-script), system-ui, sans-serif;
+  --f-script: "IBM Plex Sans";
+  --f-body: var(--f-script), "IBM Plex Sans", system-ui, -apple-system, "Apple SD Gothic Neo", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+:root[lang="ko"] { --f-script: "IBM Plex Sans KR"; }
+:root[lang="ja"] { --f-script: "IBM Plex Sans JP"; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink); font: 15px/1.6 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 130px;
+}
+.wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 22px; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.eyebrow { font: 600 12px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+header h1 { font: 700 30px/1.15 var(--f-display); margin: 0 0 6px; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 64ch; }
+.langs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.langs button { background: transparent; color: var(--muted); font: 600 13px var(--f-body); padding: 5px 12px; border-radius: 999px; }
+.langs button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+.slot { border: 2px dashed var(--line); border-radius: 14px; background: var(--panel); padding: 22px; display: grid; gap: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+.slot:hover, .slot:focus-visible { border-color: var(--accent); outline: none; }
+.slot.drag { border-color: var(--accent); background: var(--accent-soft); }
+.slot-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.disk-icon { width: 54px; height: 54px; flex: none; border-radius: 6px; background: var(--ink); position: relative; }
+.disk-icon::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 18px; background: #c9ced6; border-radius: 0 0 3px 3px; }
+.disk-icon::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 6px; height: 20px; background: #f7f8fa; border-radius: 2px; }
+.slot h2 { font: 600 18px var(--f-display); margin: 0; overflow-wrap: anywhere; }
+.slot .hint { color: var(--muted); margin: 0; font-size: 14px; }
+.meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; margin: 0; }
+.meta div { min-width: 0; }
+.meta dt { font: 600 11px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.meta dd { margin: 0; font: 500 14px var(--f-mono); overflow-wrap: anywhere; }
+.notice { border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+.notice.warn { background: var(--warn-soft); color: var(--warn); }
+.notice.bad { background: var(--bad-soft); color: var(--bad); }
+
+.group { display: grid; gap: 10px; }
+.group h3 { font: 600 13px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 6px 0 0; }
+.group .sub { margin: -4px 0 2px; color: var(--muted); font-size: 13.5px; }
+.patch { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: start; }
+.patch.disabled { opacity: .55; }
+.patch input[type=checkbox] { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); }
+.patch .body { min-width: 0; }
+.patch label.t { font-weight: 700; cursor: pointer; }
+.patch .d { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
+.patch .where { font: 12px var(--f-mono); color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+.patch .val { display: flex; align-items: center; gap: 8px 22px; margin-top: 8px; flex-wrap: wrap; }
+.patch .val .f { display: flex; align-items: center; gap: 6px; }
+.patch .val .f.changed input { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.patch .val .now { font: 12px var(--f-mono); color: var(--muted); }
+.patch .val input { width: 110px; font: 500 14px var(--f-mono); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
+.patch .val input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.items { display: grid; gap: 10px; margin-top: 10px; }
+.items h4 { margin: 0; font: 600 12px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.items .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; }
+.items label { display: flex; gap: 8px; align-items: baseline; font: 14px var(--f-body); cursor: pointer; min-width: 0; }
+.items label input { accent-color: var(--accent); flex: none; transform: translateY(2px); }
+.items label .n { overflow-wrap: anywhere; }
+.items label .x { color: var(--muted); font-size: 12.5px; display: block; }
+.items label.changed .n { color: var(--accent); font-weight: 700; }
+.items .warn { margin: 0; color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; }
+.chip { font: 600 11.5px var(--f-mono); padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.bad { background: var(--bad-soft); color: var(--bad); }
+.chip.idle { background: var(--chip); color: var(--muted); }
+
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.bar .in { max-width: 860px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.bar .sum { color: var(--muted); font-size: 14px; min-width: 0; flex: 1 1 260px; }
+.bar .sum b { color: var(--ink); }
+button { font: 700 15px var(--f-body); border: 0; border-radius: 10px; padding: 11px 20px; cursor: pointer; background: var(--accent); color: var(--on-accent); }
+button:disabled { background: var(--btn-off); cursor: not-allowed; }
+button:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
+.log { font: 12.5px/1.55 var(--f-mono); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; overflow-x: auto; color: var(--muted); max-height: 260px; }
+footer { color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
+footer p { margin: 0; max-width: 72ch; }
+footer a { color: var(--accent); }
+.disclaimer { margin-top: 10px; border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--panel); border-radius: 10px; padding: 12px 16px; display: grid; gap: 6px; }
+.disclaimer h3 { margin: 0; font: 700 13px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--warn); }
+.disclaimer p { color: var(--ink); font-size: 13px; }
+footer .lic { font: 12px var(--f-mono); }
+.navlink { font-size: 14px; color: var(--muted); margin: 0; }
+.navlink a { color: var(--accent); font-weight: 600; }
+.bar .backup { font-size: 12.5px; color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (max-width: 520px) { header h1 { font-size: 25px; } .patch { grid-template-columns: auto 1fr; } .patch .chip { grid-column: 2; justify-self: start; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <header>
+      <div class="eyebrow">Apple II · Origin Systems 1989</div>
+      <h1 data-i18n="title"></h1>
+      <p data-i18n="subtitle"></p>
+    </header>
+    <div class="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="en">English</button>
+      <button type="button" data-lang="ko">한국어</button>
+      <button type="button" data-lang="ja">日本語</button>
+    </div>
+  </div>
+
+  <p class="navlink"><span data-i18n="mergeQ"></span> <a href="merge.html" id="toMerge" data-i18n="toMerge"></a></p>
+
+  <div id="slot" class="slot" tabindex="0" role="button">
+    <div class="slot-row">
+      <div class="disk-icon" aria-hidden="true"></div>
+      <div style="min-width:0">
+        <h2 id="slotTitle"></h2>
+        <p class="hint" id="slotHint"></p>
+      </div>
+    </div>
+    <dl class="meta" id="meta" hidden></dl>
+    <div id="notices" style="display:grid;gap:8px"></div>
+    <input type="file" id="file" accept=".po,.2mg,.2img,.dsk,.do" hidden>
+  </div>
+
+  <div id="groups" style="display:grid;gap:22px"></div>
+  <div class="log" id="log" hidden></div>
+
+  <footer>
+    <p data-i18n="foot1"></p>
+    <p data-i18n="foot2"></p>
+    <p data-i18n="foot3"></p>
+    <section class="disclaimer" aria-labelledby="discTitle">
+      <h3 id="discTitle" data-i18n="discTitle"></h3>
+      <p data-i18n="disc1"></p>
+      <p data-i18n="disc2"></p>
+      <p data-i18n="disc3"></p>
+    </section>
+    <p class="lic"><a href="LICENSE">MIT License</a> · © 2026 apple2forever</p>
+  </footer>
+</div>
+
+<div class="bar">
+  <div class="in">
+    <div class="sum"><div id="sum"></div><div class="backup" data-i18n="backupHint"></div></div>
+    <button id="go" type="button" disabled></button>
+  </div>
+</div>
+
+<script>
+/*CORE-BEGIN*/
+var SRPatch = (function () {
+  'use strict';
+  var SEC_A = [0, 13, 11, 9, 7, 5, 3, 1], SEC_B = [14, 12, 10, 8, 6, 4, 2, 15];
+  function hex(s) { var a = []; for (var i = 0; i < s.length; i += 2) a.push(parseInt(s.substr(i, 2), 16)); return a; }
+  function h2(n) { return ('0' + n.toString(16).toUpperCase()).slice(-2); }
+  function err(code, params) { var e = new Error(code); e.code = code; e.params = params || {}; return e; }
+
+  // ---- Disk image: ProDOS order (.po), DOS order (.dsk/.do), 2IMG (.2mg) ----
+  function Disk(bytes, name) {
+    this.b = bytes; this.name = name || '';
+    this.base = 0; this.order = 'po'; this.container = 'raw';
+    if (bytes[0] === 0x32 && bytes[1] === 0x49 && bytes[2] === 0x4D && bytes[3] === 0x47) {
+      this.container = '2mg';
+      var fmt = bytes[0x0C] | bytes[0x0D] << 8;
+      if (fmt === 2) throw err('nib');
+      this.base = bytes[0x18] | bytes[0x19] << 8 | bytes[0x1A] << 16 | bytes[0x1B] << 24;
+      this.size = bytes[0x1C] | bytes[0x1D] << 8 | bytes[0x1E] << 16 | bytes[0x1F] << 24;
+      this.order = fmt === 0 ? 'do' : 'po';
+    } else {
+      this.size = bytes.length;
+      if (/\.(dsk|do)$/i.test(this.name) && bytes.length === 143360) this.order = 'do';
+    }
+    if (!this.size || this.size % 512) throw err('size', { n: this.size });
+    this.blocks = this.size / 512;
+    if (this.order === 'po' && this.size === 143360 && !this.looksProDOS()) this.order = 'do';
+    if (!this.looksProDOS()) throw err('notProdos');
+  }
+  Disk.prototype.addr = function (blk, i) {
+    if (this.order === 'po') return this.base + blk * 512 + i;
+    var t = blk >> 3, k = blk & 7, s = (i < 256 ? SEC_A : SEC_B)[k];
+    return this.base + (t * 16 + s) * 256 + (i & 255);
+  };
+  Disk.prototype.get = function (blk, i) { return this.b[this.addr(blk, i)]; };
+  Disk.prototype.w16 = function (blk, i) { return this.get(blk, i) | this.get(blk, i + 1) << 8; };
+  Disk.prototype.looksProDOS = function () {
+    return this.blocks > 2 && (this.get(2, 4) >> 4) === 0xF && this.get(2, 0x23) === 0x27;
+  };
+  Disk.prototype.volume = function () {
+    var n = this.get(2, 4) & 15, s = '';
+    for (var i = 0; i < n; i++) s += String.fromCharCode(this.get(2, 5 + i));
+    return s;
+  };
+  Disk.prototype.files = function () {
+    if (this._files) return this._files;
+    var out = {}, blk = 2, first = true, guard = 0, elen = this.get(2, 0x23), per = this.get(2, 0x24);
+    while (blk && guard++ < 64) {          // follow the directory's next-block chain
+      for (var i = 0; i < per; i++) {
+        if (first && i === 0) continue;
+        var o = 4 + i * elen, st = this.get(blk, o) >> 4, nl = this.get(blk, o) & 15;
+        if (!st || st > 3) continue;
+        var nm = ''; for (var j = 0; j < nl; j++) nm += String.fromCharCode(this.get(blk, o + 1 + j));
+        out[nm] = { st: st, key: this.w16(blk, o + 17), eof: this.get(blk, o + 21) | this.get(blk, o + 22) << 8 | this.get(blk, o + 23) << 16 };
+      }
+      first = false; blk = this.w16(blk, 2);
+    }
+    return (this._files = out);
+  };
+  Disk.prototype.blockOf = function (name, k) {
+    var f = this.files()[name];
+    if (f.st === 1) return f.key;
+    if (f.st === 2) return this.get(f.key, k) | this.get(f.key, 256 + k) << 8;
+    var ix = this.get(f.key, k >> 8) | this.get(f.key, 256 + (k >> 8)) << 8;
+    return this.get(ix, k & 255) | this.get(ix, 256 + (k & 255)) << 8;
+  };
+  Disk.prototype.fileAddr = function (name, off) {
+    var f = this.files()[name];
+    if (!f || off >= f.eof) throw err('range', { file: name, off: off });
+    return this.addr(this.blockOf(name, off >> 9), off & 511);
+  };
+  Disk.prototype.has = function (name) { return !!this.files()[name]; };
+  Disk.prototype.rd = function (name, off) { return this.b[this.fileAddr(name, off)]; };
+  Disk.prototype.wr = function (name, off, v) { this.b[this.fileAddr(name, off)] = v; };
+
+  // ---- Patch table (offsets are file offsets; see repository docs) ----
+  var GATES = { Q0: [0x533, 0x537], Q1: [0x533, 0x537, 0x53B, 0x53F], Q2: [0x533, 0x537], Q3: [0x533, 0x537],
+                Q4: [0x533, 0x537], Q5: [0x533, 0x537, 0x53B, 0x53F], Q6: [0x533], Q7: [0x533] };
+  var gateOps = [];
+  Object.keys(GATES).forEach(function (q) { GATES[q].forEach(function (o) { gateOps.push({ file: q, off: o, gate: true }); }); });
+
+  var PATCHES = [
+    { id: 'strfix', group: 'fix', auto: true, kind: 'strfix' },
+    { id: 'credit', group: 'fix', auto: true, kind: 'credit' },
+    { id: 'noheat', group: 'code', ops: [{ file: 'MAIN', off: 0x12BF, orig: 'EE257C', patch: 'EAEAEA' }] },
+    { id: 'bay', group: 'code', ops: [{ file: 'SEG1', off: 0xFB5, orig: '15', patch: 'C9' }] },
+    { id: 'armorNew', group: 'code', ops: [{ file: 'MAIN', off: 0xDE0, orig: '2C01', patch: '007D' }] },
+    { id: 'gates', group: 'data', ops: gateOps },
+    // SAVE offsets = runtime address − $12AE. fields: user-editable, prefilled from the save. fixed: one target value.
+    { id: 'saveCredits', group: 'save', fields: [{ off: 0x325, size: 2, min: 0, max: 65535, unit: 'Cr' }] },
+    { id: 'saveArmor', group: 'save', fixed: [{ off: 0x332, size: 2, value: 32000 }] },
+    { id: 'saveBeam', group: 'save', fixed: [{ off: 0x336, size: 1, value: 5 }] },
+    { id: 'saveMissiles', group: 'save', fields: [{ off: 0x32F, size: 1, min: 0, max: 255, name: 'SM-1' },
+      { off: 0x330, size: 1, min: 0, max: 255, name: 'Nova' }, { off: 0x331, size: 1, min: 0, max: 255, name: 'Plasma' }] },
+    { id: 'saveItems', group: 'items', kind: 'items' }
+  ];
+  var GROUPS = ['fix', 'code', 'data', 'save', 'items'];
+
+  // Inventory: SAVE +0x33A.. = $15E8.. (0 = none, the game writes 1 on pickup). Names = in-game strings 3721–3741.
+  var ITEMS_OFF = 0x33A, TURBO = 2, ACCEL_HI = 0x339;   // turbo purchase also does INC $15E7 (+256 acceleration)
+  var ITEMS = ['stealth box', 'beam lock', 'turbo thruster', 'repair droid', 'null damper',
+    'key card', 'Manchi egg', 'CRC-07 form', 'transmutation coil', 'NS Booster', 'statuette', 'Malir artifact',
+    'ruby cube', "Tiwa's letter", 'psionic shield', 'microchip', "pilot's license", 'forged cargo papers',
+    'amoebic lenses', 'blog globe', 'dilithium gem'];
+  var EQUIP_N = 5;
+  function readField(d, f) { var v = d.rd('SAVE', f.off); if (f.size === 2) v |= d.rd('SAVE', f.off + 1) << 8; return v; }
+  function writeField(d, f, v) {
+    var n = 0;
+    if (d.rd('SAVE', f.off) !== (v & 255)) { d.wr('SAVE', f.off, v & 255); n++; }
+    if (f.size === 2 && d.rd('SAVE', f.off + 1) !== ((v >> 8) & 255)) { d.wr('SAVE', f.off + 1, (v >> 8) & 255); n++; }
+    return n;
+  }
+  // current values in the save (fields or fixed), or null when the disk has no usable SAVE
+  function current(d, p) {
+    var list = p.fields || p.fixed;
+    if (!list || !d.has('SAVE') || d.files()['SAVE'].eof !== 1024) return null;
+    return list.map(function (f) { return readField(d, f); });
+  }
+  function readItems(d) {
+    var out = [];
+    for (var i = 0; i < ITEMS.length; i++) out.push(d.rd('SAVE', ITEMS_OFF + i) !== 0);
+    return out;
+  }
+
+  var STR_CTX = '69098D66B6A90069008D67B6';   // MAIN1 +0x55A2, original
+  var CREDIT_LO = 0x1D3, CREDIT_HI = 0x1FB;    // PRODOS block-0 text (high ASCII)
+  var CREDIT_ORIG = 'CDE9E3F2EFC4EFF3A0A8C3A9A0B1B9B8B9A0E2F9D4EFE4E4A0CDE9F4E3E8E5ECECA0D0EFF2F4E5F2';
+
+  function readHex(d, file, off, n) { var s = ''; for (var i = 0; i < n; i++) s += h2(d.rd(file, off + i)); return s; }
+
+  // status: { s: 'na' | 'ready' | 'done' | 'unknown', why?: code, params?, files?, first? }
+  function status(d, p) {
+    if (p.kind === 'strfix') {
+      if (!d.has('MAIN1') || !d.has('STRING.CMP')) return { s: 'na' };
+      var f = d.files()['STRING.CMP'];
+      if (f.st !== 2 || f.eof !== 61440) return { s: 'unknown', why: 'stringShape' };
+      var first = d.blockOf('STRING.CMP', 1);
+      for (var k = 1; k < 120; k++) if (d.blockOf('STRING.CMP', k) !== first + k - 1) return { s: 'unknown', why: 'stringFrag' };
+      var cur = readHex(d, 'MAIN1', 0x55A2, 12);
+      var want = STR_CTX.slice(0, 2) + h2(first & 255) + STR_CTX.slice(4, 12) + h2(first >> 8) + STR_CTX.slice(14);
+      if (first === 9) return { s: 'na' };
+      if (cur === want) return { s: 'done', first: first };
+      if (cur !== STR_CTX) return { s: 'unknown', why: 'main1' };
+      return { s: 'ready', first: first };
+    }
+    if (p.kind === 'credit') {
+      if (!d.has('PRODOS')) return { s: 'na' };
+      var txt = '';
+      for (var i = CREDIT_LO; i < CREDIT_HI; i++) txt += String.fromCharCode(d.rd('PRODOS', i) & 0x7F);
+      return txt.indexOf('Club 96') >= 0 ? { s: 'ready' } : { s: 'na' };
+    }
+    if (p.ops) {
+      var any = false, all = true, files = {};
+      for (var j = 0; j < p.ops.length; j++) {
+        var op = p.ops[j];
+        if (!d.has(op.file)) continue;
+        any = true; files[op.file] = 1;
+        if (op.gate) { if (d.rd(op.file, op.off) !== 1) all = false; continue; }
+        var c = readHex(d, op.file, op.off, op.orig.length / 2);
+        if (c === op.patch) continue;
+        all = false;
+        if (c !== op.orig) return { s: 'unknown', why: 'bytes', params: { file: op.file, off: '0x' + op.off.toString(16).toUpperCase(), cur: c, exp: op.orig } };
+      }
+      if (!any) return { s: 'na' };
+      return { s: all ? 'done' : 'ready', files: Object.keys(files) };
+    }
+    if (p.fields || p.fixed || p.kind === 'items') {
+      if (!d.has('SAVE')) return { s: 'na' };
+      if (d.files()['SAVE'].eof !== 1024) return { s: 'unknown', why: 'saveSize' };
+      var now = current(d, p);
+      if (p.fixed && p.fixed.every(function (f, k) { return now[k] === f.value; })) return { s: 'done', cur: now };
+      return { s: 'ready', files: ['SAVE'], cur: now };
+    }
+    return { s: 'na' };
+  }
+
+  function apply(d, p, value) {
+    var st = status(d, p), n = 0;
+    if (st.s === 'done' || st.s === 'na') return 0;
+    if (st.s !== 'ready') throw err('cannot', { id: p.id, why: st.why, params: st.params });
+    if (p.kind === 'strfix') { d.wr('MAIN1', 0x55A3, st.first & 255); d.wr('MAIN1', 0x55A8, st.first >> 8); return 2; }
+    if (p.kind === 'credit') { var o = hex(CREDIT_ORIG); for (var i = 0; i < o.length; i++) d.wr('PRODOS', CREDIT_LO + i, o[i]); return o.length; }
+    if (p.kind === 'items') {
+      if (!value || value.length !== ITEMS.length) throw err('value', { id: p.id, min: 0, max: 1 });
+      var cur = readItems(d);
+      for (var j = 0; j < ITEMS.length; j++) {
+        if (cur[j] === !!value[j]) continue;
+        d.wr('SAVE', ITEMS_OFF + j, value[j] ? 1 : 0); n++;
+        if (j === TURBO) { d.wr('SAVE', ACCEL_HI, (d.rd('SAVE', ACCEL_HI) + (value[j] ? 1 : 255)) & 255); n++; }
+      }
+      return n;
+    }
+    if (p.ops) {
+      p.ops.forEach(function (op) {
+        if (!d.has(op.file)) return;
+        if (op.gate) { if (d.rd(op.file, op.off) !== 1) { d.wr(op.file, op.off, 1); n++; } return; }
+        var nb = hex(op.patch);
+        for (var k = 0; k < nb.length; k++) if (d.rd(op.file, op.off + k) !== nb[k]) { d.wr(op.file, op.off + k, nb[k]); n++; }
+      });
+      return n;
+    }
+    if (p.fixed) { p.fixed.forEach(function (f) { n += writeField(d, f, f.value); }); return n; }
+    // fields: value = array (one per field) or a single number for all fields
+    var vals = typeof value === 'number' ? p.fields.map(function () { return value; }) : value;
+    if (!vals || vals.length !== p.fields.length) throw err('value', { id: p.id, min: p.fields[0].min, max: p.fields[0].max });
+    p.fields.forEach(function (f, k) {
+      var v = vals[k];
+      if (typeof v !== 'number' || isNaN(v) || v !== Math.floor(v) || v < f.min || v > f.max) throw err('value', { id: p.id, min: f.min, max: f.max });
+    });
+    p.fields.forEach(function (f, k) { n += writeField(d, f, vals[k]); });
+    return n;
+  }
+
+  function describe(d) {
+    var f = d.files(), boot = !!f.MAIN && !!f.MAIN1, data = !!f['STRING.CMP'] && !!f.Q0;
+    return {
+      volume: '/' + d.volume(), files: Object.keys(f).length,
+      kind: boot && data ? 'onedisk' : boot ? 'boot' : data ? 'data' : 'unknown',
+      container: d.container, order: d.order, sizeK: d.size / 1024
+    };
+  }
+
+  return { Disk: Disk, PATCHES: PATCHES, GROUPS: GROUPS, ITEMS: ITEMS, EQUIP_N: EQUIP_N, readItems: readItems, current: current,
+           status: status, apply: apply, describe: describe };
+})();
+if (typeof module !== 'undefined') module.exports = SRPatch;
+/*CORE-END*/
+
+/* ---------------- UI strings ---------------- */
+var I18N = {
+  en: {
+    title: 'Space Rogue Disk Patcher',
+    mergeQ: 'Have the two-disk 800K release?', toMerge: 'Combine it into one disk →',
+    subtitle: 'Drop your own Space Rogue disk image, pick the patches you want, and download the result. Everything happens in your browser; the file is never uploaded.',
+    slotTitle: 'Drop a disk image here',
+    slotHint: '.po · .2mg (800K) · .dsk/.do (5.25") — or click to choose a file',
+    slotSwap: 'Drop another image to replace it',
+    slotBad: 'This file can’t be opened',
+    slotAria: 'Choose a disk image',
+    err_nib: 'Nibble-format 2IMG images are not supported. Use a .po, .2mg (ProDOS or DOS order) or .dsk image.',
+    err_size: 'The image size ({n} bytes) is not a multiple of 512.',
+    err_notProdos: 'No ProDOS volume found. Check that this is a Space Rogue disk image.',
+    err_range: '{file} is shorter than expected.',
+    m_volume: 'Volume', m_kind: 'Type', m_format: 'Format', m_files: 'Files',
+    filesN: '{n} files',
+    kind_onedisk: 'Single disk (boot + data)', kind_boot: 'Boot disk', kind_data: 'Data disk', kind_unknown: 'Unknown',
+    fmt_do: 'DOS order', fmt_po: 'ProDOS order',
+    n_notSR: 'This disk has none of the Space Rogue game files (MAIN, Q0, …).',
+    n_boot: 'This is the boot disk only. Apply the voyage and save patches to the data disk separately.',
+    n_data: 'This is the data disk only. Apply the game-rule patches to the boot disk separately.',
+    g_fix: 'Disk fixes', g_fix_sub: 'Shown only when they apply to this disk.',
+    g_code: 'Game rules', g_code_sub: 'Apply to both New Game and Old Game.',
+    g_data: 'Voyage', g_data_sub: 'Changes the star-system data.',
+    g_save: 'Saved game (Old Game)', g_save_sub: 'Edits the game saved on the disk. Values start from what the save holds now. Takes effect when you continue with Old Game.',
+    p_strfix: 'Fix walking inside stations (merged single disk)',
+    p_strfix_d: 'Points the text system at where the strings really are on a merged one-disk image. Without it the game freezes when you dock and walk into a station.',
+    p_credit: 'Restore the original title credit',
+    p_credit_d: 'Replaces the “Club 96 Presents” crack banner of the 800K release with the original “MicroDos (C) 1989 by Todd Mitchell Porter”.',
+    p_noheat: 'No beam overheating',
+    p_noheat_d: 'Your beam never heats up, so rapid fire always hits at full damage. Affects the player only.',
+    p_bay: '200-slot missile bay',
+    p_bay_d: 'Raises the missile bay from 20 to 200 slots (100 SM-1 or Nova, 200 Plasma).',
+    p_armorNew: 'New Game max armor 32000',
+    p_armorNew_d: 'A new game starts with 32000 maximum armor instead of 300. Repairs can fill it up to that.',
+    p_gates: 'All wormholes 1 light-year',
+    p_gates_d: 'Shortens all 18 Malir Gate wormholes to 1 light-year to save travel time.',
+    p_saveCredits: 'Credits',
+    p_saveCredits_d: 'Sets the credits in the saved game.',
+    p_saveArmor: 'Max armor 32000',
+    p_saveArmor_d: 'Raises the saved ship’s maximum armor to 32000. Values of 32768 and up make the ship explode on the first hit, so 32000 is used.',
+    p_saveBeam: 'Beam level 5 (hidden tier)',
+    p_saveBeam_d: 'Switches to the hidden beam tier above Particle (173 damage). No shop sells it.',
+    p_saveMissiles: 'Missiles on board',
+    p_saveMissiles_d: 'Sets how many SM-1, Nova and Plasma missiles are on board. The bay limit is only checked when buying.',
+    f_now: 'now {cur}', w_cur: 'Now {cur} → {new}', w_now: 'Now {cur}',
+    g_items: 'Inventory (Old Game)', g_items_sub: 'Ticks show what the saved game holds now. Change them to add or remove items; only the ones you change are written.',
+    p_saveItems: 'Edit inventory',
+    p_saveItems_d: 'Turns each piece of ship equipment and each personal item on or off in the saved game.',
+    it_equip: 'Ship equipment', it_personal: 'Personal possessions',
+    it_warn: 'Most personal possessions are story items. Conversations and events check them, so adding one can skip part of the story and removing one can leave you stuck.',
+    in_0: 'Hostile ships sometimes ignore you', in_2: 'Also raises acceleration, as buying it does', in_3: 'Repairs a damaged system each new day',
+    it_changes: '{n} changes',
+    valueLabel: 'Value',
+    s_ready: 'Can apply', s_done: 'Already applied', s_na: 'Not on this disk', s_unknown: 'Can’t apply', s_idle: 'Needs a disk',
+    w_files: 'Changes: {files}', w_strfix: 'STRING.CMP starts at block {first}',
+    why_stringShape: 'STRING.CMP is not the expected size.',
+    why_stringFrag: 'STRING.CMP is not stored in consecutive blocks.',
+    why_main1: 'MAIN1 doesn’t match any known version.',
+    why_bytes: '{file} +{off} is {cur}, expected {exp}. This looks like a different version of the game.',
+    why_saveSize: 'The SAVE file is not 1024 bytes.',
+    sumIdle: 'Drop a disk image to see which patches apply.',
+    sumPick: 'Pick the patches to apply.',
+    sumN: '{n} selected · {list}',
+    go: 'Apply and download',
+    logLine: '✓ {title}{val} ({n} bytes)',
+    logDone: '{total} bytes changed. Saved as {out}. Your original file is unchanged.',
+    logFail: 'Nothing was saved: {msg}',
+    e_value: '{title}: enter a value from {min} to {max}.',
+    foot1: 'Works with the 800K release (two disks or a merged single disk) and the 5.25" disks. For two-disk sets, patch each disk; patches whose files aren’t on a disk are skipped.',
+    foot2: 'Game-rule patches are applied only when the original bytes match, so an unknown version is never touched. Saved-game patches take effect with Old Game. Your current armor still starts at 300; only the maximum changes.',
+    discTitle: 'Disclaimer',
+    disc1: 'This is an unofficial fan-made tool, provided as is, without warranty of any kind. Patching changes the game’s code and saved data, and can cause errors, crashes, corrupted saves or a game that can no longer be finished.',
+    disc2: 'You use it at your own risk. The authors accept no responsibility for any damage or loss, including damaged disk images, lost saved games or lost progress. Always keep your original image and patch a copy.',
+    disc3: 'Not affiliated with or endorsed by Origin Systems or any current rights holder of Space Rogue. Use only disk images you are entitled to use.',
+    backupHint: 'Keep your original image as a backup. The patched copy is saved as a new file.',
+    foot3: 'This page contains no game data. Bring your own disk image.'
+  },
+  ko: {
+    title: 'Space Rogue 디스크 패처',
+    mergeQ: '800K판 디스크 2장을 갖고 계신가요?', toMerge: '1장으로 합치기 →',
+    subtitle: '갖고 계신 Space Rogue 디스크 이미지를 넣고 원하는 패치만 골라 적용한 뒤 내려받습니다. 모든 처리는 브라우저 안에서 하며 파일을 어디에도 올리지 않습니다.',
+    slotTitle: '디스크 이미지를 여기로 끌어다 놓으세요',
+    slotHint: '.po · .2mg (800K) · .dsk/.do (5.25") — 클릭해서 고를 수도 있습니다',
+    slotSwap: '다른 이미지를 넣으면 바꿔 끼웁니다',
+    slotBad: '이 파일은 열 수 없습니다',
+    slotAria: '디스크 이미지 선택',
+    err_nib: '니블 형식 2IMG는 지원하지 않습니다. .po, .2mg(ProDOS/DOS 순서), .dsk 이미지를 써 주세요.',
+    err_size: '이미지 크기({n}바이트)가 512의 배수가 아닙니다.',
+    err_notProdos: 'ProDOS 볼륨을 찾지 못했습니다. Space Rogue 디스크 이미지인지 확인해 주세요.',
+    err_range: '{file} 파일이 예상보다 짧습니다.',
+    m_volume: '볼륨', m_kind: '종류', m_format: '형식', m_files: '파일',
+    filesN: '{n}개',
+    kind_onedisk: '1장 합본 (부트+데이터)', kind_boot: '부트 디스크', kind_data: '데이터 디스크', kind_unknown: '알 수 없음',
+    fmt_do: 'DOS 순서', fmt_po: 'ProDOS 순서',
+    n_notSR: 'Space Rogue 게임 파일(MAIN, Q0 등)이 없는 디스크입니다.',
+    n_boot: '부트 디스크만 넣었습니다. 항해·세이브 패치는 데이터 디스크에 따로 적용하세요.',
+    n_data: '데이터 디스크만 넣었습니다. 게임 규칙 패치는 부트 디스크에 따로 적용하세요.',
+    g_fix: '디스크 정리', g_fix_sub: '이 디스크에 해당할 때만 표시됩니다.',
+    g_code: '게임 규칙', g_code_sub: '새 게임과 이어하기 모두에 적용됩니다.',
+    g_data: '항해', g_data_sub: '성단 데이터를 바꿉니다.',
+    g_save: '세이브 (Old Game)', g_save_sub: '디스크에 저장된 게임을 고칩니다. 입력칸은 세이브의 지금 값에서 시작합니다. 이어하기(Old Game)로 불러올 때 반영됩니다.',
+    p_strfix: '스테이션 도보 수정 (1장 합본)',
+    p_strfix_d: '1장으로 합친 이미지에서 텍스트 시스템이 문자열의 실제 위치를 읽도록 맞춥니다. 없으면 도킹 후 스테이션 안에서 게임이 멈춥니다.',
+    p_credit: '시작 화면 문구를 원래 저작권 표기로',
+    p_credit_d: '800K판의 “Club 96 Presents” 크랙 표기를 원래의 “MicroDos (C) 1989 by Todd Mitchell Porter”로 되돌립니다.',
+    p_noheat: '빔 과열 없음',
+    p_noheat_d: '연사해도 빔이 과열되지 않아 항상 최대 데미지로 쏩니다. 플레이어에게만 적용됩니다.',
+    p_bay: '미사일 베이 200칸',
+    p_bay_d: '미사일 베이를 20칸에서 200칸으로 늘립니다 (SM-1·Nova 100발, Plasma 200발).',
+    p_armorNew: '새 게임 최대 장갑 32000',
+    p_armorNew_d: '새 게임을 최대 장갑 300 대신 32000으로 시작합니다. 수리하면 그만큼 채울 수 있습니다.',
+    p_gates: '웜홀 길이 전부 1광년',
+    p_gates_d: '말리르 게이트(웜홀) 18곳의 통과 거리를 모두 1광년으로 줄여 이동 시간을 아낍니다.',
+    p_saveCredits: '크레딧',
+    p_saveCredits_d: '세이브의 보유 크레딧을 원하는 값으로 바꿉니다.',
+    p_saveArmor: '최대 장갑 32000',
+    p_saveArmor_d: '세이브의 최대 장갑을 32000으로 올립니다. 32768 이상이면 첫 피격에 격침되는 버그가 있어 32000을 씁니다.',
+    p_saveBeam: '빔 레벨 5 (숨겨진 단계)',
+    p_saveBeam_d: 'Particle 위의 숨겨진 빔 단계(데미지 173)로 바꿉니다. 상점에서는 팔지 않는 단계입니다.',
+    p_saveMissiles: '미사일 보유 수',
+    p_saveMissiles_d: 'SM-1·Nova·Plasma 미사일의 보유 수를 정합니다. 베이 한도는 살 때만 검사합니다.',
+    f_now: '현재 {cur}', w_cur: '현재 {cur} → {new}', w_now: '현재 {cur}',
+    g_items: '인벤토리 (Old Game)', g_items_sub: '체크 표시는 지금 세이브에 있는 아이템입니다. 바꾸면 넣거나 뺍니다. 바꾼 아이템만 기록합니다.',
+    p_saveItems: '인벤토리 편집',
+    p_saveItems_d: '세이브의 함선 장비와 소지품을 하나씩 켜고 끕니다.',
+    it_equip: '함선 장비', it_personal: '소지품',
+    it_warn: '소지품은 대부분 스토리 아이템입니다. 대화와 이벤트가 이 아이템을 확인하므로, 넣으면 이야기 일부를 건너뛸 수 있고 빼면 진행이 막힐 수 있습니다.',
+    in_0: '적대 함선이 가끔 그냥 지나칩니다', in_2: '살 때처럼 가속도 함께 올립니다', in_3: '날이 바뀔 때마다 손상된 장비를 수리합니다',
+    it_changes: '{n}개 변경',
+    valueLabel: '값',
+    s_ready: '적용 가능', s_done: '이미 적용됨', s_na: '해당 없음', s_unknown: '적용 불가', s_idle: '디스크 필요',
+    w_files: '바꾸는 파일: {files}', w_strfix: 'STRING.CMP 시작 블록 {first}',
+    why_stringShape: 'STRING.CMP 크기가 예상과 다릅니다.',
+    why_stringFrag: 'STRING.CMP가 연속 블록에 저장돼 있지 않습니다.',
+    why_main1: 'MAIN1이 알려진 버전과 다릅니다.',
+    why_bytes: '{file} +{off} 값이 {cur}입니다 (예상 {exp}). 다른 버전의 게임으로 보입니다.',
+    why_saveSize: 'SAVE 파일이 1024바이트가 아닙니다.',
+    sumIdle: '디스크를 넣으면 적용할 수 있는 패치가 표시됩니다.',
+    sumPick: '적용할 패치를 고르세요.',
+    sumN: '{n}개 선택 · {list}',
+    go: '적용하고 내려받기',
+    logLine: '✓ {title}{val} ({n}바이트)',
+    logDone: '총 {total}바이트를 바꿔 {out}(으)로 저장했습니다. 원본 파일은 그대로입니다.',
+    logFail: '저장하지 않았습니다: {msg}',
+    e_value: '{title}: {min}–{max} 사이 값을 넣어 주세요.',
+    foot1: '800K판(2장 세트 또는 1장 합본)과 5.25" 디스크를 지원합니다. 2장 세트는 디스크마다 따로 패치하세요. 해당 파일이 없는 디스크에서는 그 패치를 건너뜁니다.',
+    foot2: '게임 규칙 패치는 원본 바이트가 맞을 때만 적용하므로 모르는 버전은 건드리지 않습니다. 세이브 패치는 이어하기(Old Game)에 반영됩니다. 시작할 때 현재 장갑은 여전히 300이고 최대치만 바뀝니다.',
+    discTitle: '면책 조항',
+    disc1: '이 도구는 비공식 팬 제작물이며, 어떠한 보증도 없이 있는 그대로 제공됩니다. 패치는 게임 코드와 세이브 데이터를 바꾸므로 오류, 멈춤, 세이브 손상, 끝까지 진행할 수 없는 상태를 일으킬 수 있습니다.',
+    disc2: '사용에 따른 위험은 사용자에게 있습니다. 제작자는 디스크 이미지 손상, 세이브 유실, 진행 상황 손실을 포함한 어떠한 피해나 손실에도 책임을 지지 않습니다. 원본 이미지는 반드시 따로 보관하고 복사본에 패치하세요.',
+    disc3: 'Origin Systems 및 Space Rogue의 현 권리자와 관련이 없으며 이들의 승인을 받지 않았습니다. 사용할 권리가 있는 디스크 이미지만 사용하세요.',
+    backupHint: '원본 이미지는 따로 보관하세요. 패치한 결과는 새 파일로 저장됩니다.',
+    foot3: '이 페이지에는 게임 데이터가 들어 있지 않습니다. 본인의 디스크 이미지를 사용하세요.'
+  },
+  ja: {
+    title: 'Space Rogue ディスクパッチャー',
+    mergeQ: '800K 版の2枚組をお持ちですか？', toMerge: '1枚にまとめる →',
+    subtitle: 'お手持ちの Space Rogue ディスクイメージを入れ、必要なパッチだけを選んで適用し、ダウンロードします。処理はすべてブラウザ内で行い、ファイルはどこにもアップロードしません。',
+    slotTitle: 'ディスクイメージをここにドロップ',
+    slotHint: '.po · .2mg (800K) · .dsk/.do (5.25") — クリックして選ぶこともできます',
+    slotSwap: '別のイメージをドロップすると差し替えます',
+    slotBad: 'このファイルは開けません',
+    slotAria: 'ディスクイメージを選択',
+    err_nib: 'ニブル形式の 2IMG には対応していません。.po、.2mg（ProDOS/DOS 順）、.dsk を使ってください。',
+    err_size: 'イメージのサイズ（{n} バイト）が 512 の倍数ではありません。',
+    err_notProdos: 'ProDOS ボリュームが見つかりません。Space Rogue のディスクイメージか確認してください。',
+    err_range: '{file} が想定より短いです。',
+    m_volume: 'ボリューム', m_kind: '種類', m_format: '形式', m_files: 'ファイル',
+    filesN: '{n} 個',
+    kind_onedisk: '1枚統合（ブート+データ）', kind_boot: 'ブートディスク', kind_data: 'データディスク', kind_unknown: '不明',
+    fmt_do: 'DOS 順', fmt_po: 'ProDOS 順',
+    n_notSR: 'Space Rogue のゲームファイル（MAIN、Q0 など）がないディスクです。',
+    n_boot: 'ブートディスクだけです。航行・セーブのパッチはデータディスクに別途適用してください。',
+    n_data: 'データディスクだけです。ゲームルールのパッチはブートディスクに別途適用してください。',
+    g_fix: 'ディスクの修正', g_fix_sub: 'このディスクに該当するときだけ表示します。',
+    g_code: 'ゲームルール', g_code_sub: 'ニューゲームとコンティニューの両方に効きます。',
+    g_data: '航行', g_data_sub: '星系データを書き換えます。',
+    g_save: 'セーブデータ（Old Game）', g_save_sub: 'ディスクに保存されたゲームを書き換えます。入力欄はセーブデータの現在の値から始まります。Old Game で続きから遊ぶときに反映されます。',
+    p_strfix: 'ステーション内の歩行を修正（1枚統合版）',
+    p_strfix_d: '1枚に統合したイメージで、テキストシステムが文字列の実際の位置を読むように合わせます。これがないとドッキング後、ステーション内でゲームが止まります。',
+    p_credit: 'タイトルの表記を元の著作権表示に戻す',
+    p_credit_d: '800K 版の「Club 96 Presents」というクラック表記を、元の「MicroDos (C) 1989 by Todd Mitchell Porter」に戻します。',
+    p_noheat: 'ビームが過熱しない',
+    p_noheat_d: '連射してもビームが過熱せず、常に最大ダメージで撃てます。プレイヤーにだけ効きます。',
+    p_bay: 'ミサイルベイ 200 枠',
+    p_bay_d: 'ミサイルベイを 20 枠から 200 枠に増やします（SM-1・Nova は 100 発、Plasma は 200 発）。',
+    p_armorNew: 'ニューゲームの最大装甲 32000',
+    p_armorNew_d: 'ニューゲームを最大装甲 300 ではなく 32000 で始めます。修理するとそこまで回復できます。',
+    p_gates: 'ワームホールをすべて 1 光年に',
+    p_gates_d: 'Malir ゲート（ワームホール）18 か所の通過距離をすべて 1 光年に縮め、移動時間を節約します。',
+    p_saveCredits: 'クレジット',
+    p_saveCredits_d: 'セーブデータの所持クレジットを指定した値にします。',
+    p_saveArmor: '最大装甲 32000',
+    p_saveArmor_d: 'セーブデータの最大装甲を 32000 に上げます。32768 以上だと最初の被弾で撃沈するバグがあるため 32000 にしています。',
+    p_saveBeam: 'ビームレベル 5（隠し段階）',
+    p_saveBeam_d: 'Particle の上にある隠しビーム段階（ダメージ 173）に変えます。ショップでは買えません。',
+    p_saveMissiles: '搭載ミサイル数',
+    p_saveMissiles_d: 'SM-1・Nova・Plasma ミサイルの搭載数を決めます。ベイの上限は購入時にしか確認されません。',
+    f_now: '現在 {cur}', w_cur: '現在 {cur} → {new}', w_now: '現在 {cur}',
+    g_items: 'インベントリ（Old Game）', g_items_sub: 'チェックはいまセーブデータにあるアイテムです。変えると追加・削除します。変えたアイテムだけを書き込みます。',
+    p_saveItems: 'インベントリを編集',
+    p_saveItems_d: 'セーブデータの船の装備と所持品を1つずつオン・オフします。',
+    it_equip: '船の装備', it_personal: '所持品',
+    it_warn: '所持品の多くはストーリー用のアイテムです。会話やイベントがこれを確認するため、追加すると話の一部を飛ばし、削除すると先に進めなくなることがあります。',
+    in_0: '敵対する船がときどき見逃します', in_2: '購入時と同じく加速も上げます', in_3: '日付が変わるたびに損傷した装備を修理します',
+    it_changes: '{n} 件の変更',
+    valueLabel: '値',
+    s_ready: '適用できます', s_done: '適用済み', s_na: '対象外', s_unknown: '適用できません', s_idle: 'ディスクが必要',
+    w_files: '変更するファイル：{files}', w_strfix: 'STRING.CMP の開始ブロック {first}',
+    why_stringShape: 'STRING.CMP のサイズが想定と違います。',
+    why_stringFrag: 'STRING.CMP が連続したブロックに保存されていません。',
+    why_main1: 'MAIN1 が既知のバージョンと一致しません。',
+    why_bytes: '{file} +{off} が {cur} です（想定は {exp}）。別のバージョンのゲームのようです。',
+    why_saveSize: 'SAVE ファイルが 1024 バイトではありません。',
+    sumIdle: 'ディスクを入れると適用できるパッチが表示されます。',
+    sumPick: '適用するパッチを選んでください。',
+    sumN: '{n} 個を選択 · {list}',
+    go: '適用してダウンロード',
+    logLine: '✓ {title}{val}（{n} バイト）',
+    logDone: '合計 {total} バイトを変更し、{out} として保存しました。元のファイルはそのままです。',
+    logFail: '保存しませんでした：{msg}',
+    e_value: '{title}：{min}〜{max} の値を入力してください。',
+    foot1: '800K 版（2枚組または1枚統合版）と 5.25" ディスクに対応しています。2枚組は1枚ずつパッチしてください。対象ファイルがないディスクでは、そのパッチをスキップします。',
+    foot2: 'ゲームルールのパッチは元のバイトが一致するときだけ適用するので、未知のバージョンには手を加えません。セーブデータのパッチは Old Game で反映されます。開始時の現在の装甲は 300 のままで、最大値だけが変わります。',
+    discTitle: '免責事項',
+    disc1: 'このツールは非公式のファン制作物で、いかなる保証もなく現状のまま提供されます。パッチはゲームのコードとセーブデータを書き換えるため、エラー、フリーズ、セーブデータの破損、最後まで進めなくなる状態を引き起こすことがあります。',
+    disc2: 'ご利用は自己責任でお願いします。制作者は、ディスクイメージの破損、セーブデータや進行状況の消失を含む、いかなる損害や損失についても責任を負いません。元のイメージは必ず別に保管し、コピーにパッチを当ててください。',
+    disc3: 'Origin Systems および Space Rogue の現在の権利者とは関係がなく、その承認も受けていません。利用する権利のあるディスクイメージだけを使ってください。',
+    backupHint: '元のイメージは別に保管してください。パッチ結果は新しいファイルとして保存されます。',
+    foot3: 'このページにゲームデータは含まれていません。ご自身のディスクイメージを使ってください。'
+  }
+};
+
+(function () {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  var $ = function (id) { return document.getElementById(id); };
+  var slot = $('slot'), fileIn = $('file'), groupsEl = $('groups'), sumEl = $('sum'), goBtn = $('go'), logEl = $('log');
+  var disk = null, original = null, fileName = '', loadError = null, lang = 'en', values = {};
+  var CHIP = { ready: '', done: 'ok', na: 'idle', unknown: 'bad', idle: 'idle' };
+
+  function t(key, params) {
+    var s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+    return s.replace(/\{(\w+)\}/g, function (_, k) { return params && params[k] !== undefined ? params[k] : ''; });
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function errText(e) {
+    if (!e || !e.code) return String(e && e.message || e);
+    if (e.code === 'cannot') return t('p_' + e.params.id) + ': ' + t('why_' + e.params.why, e.params.params);
+    if (e.code === 'value') return t('e_value', { title: t('p_' + e.params.id), min: e.params.min, max: e.params.max });
+    return t('err_' + e.code, e.params);
+  }
+
+  function pickLang() {
+    var q = (location.search.match(/[?&]lang=(en|ko|ja)/) || [])[1];
+    if (q) return q;
+    try { var s = localStorage.getItem('srpatch-lang'); if (I18N[s]) return s; } catch (e) {}
+    var nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
+    nav = nav.toLowerCase();
+    return nav.indexOf('ko') === 0 ? 'ko' : nav.indexOf('ja') === 0 ? 'ja' : 'en';
+  }
+  function setLang(l) {
+    rememberValues();
+    lang = l;
+    document.documentElement.lang = l;
+    document.title = t('title');
+    try { localStorage.setItem('srpatch-lang', l); } catch (e) {}
+    document.querySelectorAll('[data-lang]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-lang') === l ? 'true' : 'false'); });
+    document.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
+    slot.setAttribute('aria-label', t('slotAria'));
+    goBtn.textContent = t('go');
+    $('toMerge').href = 'merge.html?lang=' + l;
+    renderSlot(); render();
+    logEl.hidden = true;
+  }
+
+  function rememberValues() {
+    SRPatch.PATCHES.forEach(function (p) {
+      var c = $('p-' + p.id);
+      if (c) values['c-' + p.id] = c.checked;
+      (p.fields || []).forEach(function (_, k) { var v = $('v-' + p.id + '-' + k); if (v) values[v.id] = v.value; });
+    });
+    SRPatch.ITEMS.forEach(function (_, i) { var c = $('it-' + i); if (c) values['it-' + i] = c.checked; });
+  }
+
+  function renderSlot() {
+    var notices = $('notices'); notices.innerHTML = '';
+    var m = $('meta');
+    if (loadError) {
+      $('slotTitle').textContent = t('slotBad'); $('slotHint').textContent = errText(loadError); m.hidden = true; return;
+    }
+    if (!disk) { $('slotTitle').textContent = t('slotTitle'); $('slotHint').textContent = t('slotHint'); m.hidden = true; return; }
+    var info = SRPatch.describe(disk);
+    $('slotTitle').textContent = fileName;
+    $('slotHint').textContent = t('slotSwap');
+    var fmt = (info.container === '2mg' ? '2IMG · ' : '') + t('fmt_' + info.order) + ' · ' + info.sizeK + 'K';
+    m.hidden = false;
+    m.innerHTML = [[t('m_volume'), info.volume], [t('m_kind'), t('kind_' + info.kind)], [t('m_format'), fmt], [t('m_files'), t('filesN', { n: info.files })]]
+      .map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('');
+    function note(cls, key) { var n = document.createElement('div'); n.className = 'notice ' + cls; n.textContent = t(key); notices.appendChild(n); }
+    if (info.kind === 'unknown') note('bad', 'n_notSR');
+    if (info.kind === 'boot') note('warn', 'n_boot');
+    if (info.kind === 'data') note('warn', 'n_data');
+  }
+
+  function render() {
+    groupsEl.innerHTML = '';
+    SRPatch.GROUPS.forEach(function (g) {
+      var shown = SRPatch.PATCHES.filter(function (p) {
+        if (p.group !== g) return false;
+        return p.group !== 'fix' || (disk && SRPatch.status(disk, p).s !== 'na');
+      });
+      if (!shown.length) return;
+      var sec = document.createElement('section'); sec.className = 'group';
+      sec.innerHTML = '<h3>' + esc(t('g_' + g)) + '</h3><p class="sub">' + esc(t('g_' + g + '_sub')) + '</p>';
+      shown.forEach(function (p) {
+        var st = disk ? SRPatch.status(disk, p) : { s: 'idle' };
+        var enabled = !!disk && st.s === 'ready';
+        var cid = 'p-' + p.id;
+        var checked = enabled && (values['c-' + p.id] !== undefined ? values['c-' + p.id] : !!p.auto);
+        var where = '';
+        if (st.s === 'unknown') where = t('why_' + st.why, st.params);
+        else if (st.files) where = t('w_files', { files: st.files.join(', ') });
+        else if (p.kind === 'strfix' && st.first) where = t('w_strfix', { first: st.first });
+        if (p.fixed && st.cur) where = st.s === 'done' ? t('w_now', { cur: st.cur[0] }) : t('w_cur', { cur: st.cur[0], new: p.fixed[0].value });
+        var el = document.createElement('div'); el.className = 'patch' + (enabled ? '' : ' disabled');
+        el.innerHTML =
+          '<input type="checkbox" id="' + cid + '"' + (enabled ? '' : ' disabled') + (checked ? ' checked' : '') + '>' +
+          '<div class="body"><label class="t" for="' + cid + '">' + esc(t('p_' + p.id)) + '</label>' +
+          '<p class="d">' + esc(t('p_' + p.id + '_d')) + '</p>' +
+          (p.kind === 'items' ? itemsHtml(enabled) : '') +
+          (p.fields ? fieldsHtml(p, st, enabled) : '') +
+          (where ? '<div class="where">' + esc(where) + '</div>' : '') + '</div>' +
+          '<span class="chip ' + CHIP[st.s] + '">' + esc(t('s_' + st.s)) + '</span>';
+        sec.appendChild(el);
+      });
+      groupsEl.appendChild(sec);
+    });
+    updateSum();
+  }
+
+  function fieldsHtml(p, st, enabled) {
+    var cur = st.cur || [];
+    return '<div class="val">' + p.fields.map(function (f, k) {
+      var id = 'v-' + p.id + '-' + k, has = cur[k] !== undefined;
+      var val = values[id] !== undefined ? values[id] : has ? cur[k] : '';
+      var changed = has && String(val) !== String(cur[k]);
+      return '<span class="f' + (changed ? ' changed' : '') + '"><label for="' + id + '">' + esc(f.name || t('valueLabel')) + '</label>' +
+        '<input type="number" inputmode="numeric" id="' + id + '" min="' + f.min + '" max="' + f.max + '" value="' + esc(val) + '"' + (enabled ? '' : ' disabled') + '>' +
+        (f.unit ? '<span class="d">' + esc(f.unit) + '</span>' : '') +
+        (has ? '<span class="now">' + esc(t('f_now', { cur: cur[k] })) + '</span>' : '') + '</span>';
+    }).join('') + '<span class="d">(' + p.fields[0].min + '–' + p.fields[0].max + ')</span></div>';
+  }
+  function fieldValues(p) { return p.fields.map(function (_, k) { return Number($('v-' + p.id + '-' + k).value); }); }
+  function fieldChanged(p) {
+    var cur = disk && SRPatch.current(disk, p);
+    if (!cur) return false;
+    return fieldValues(p).some(function (v, k) { return v !== cur[k]; });
+  }
+
+  function itemsHtml(enabled) {
+    var cur = disk ? SRPatch.readItems(disk) : SRPatch.ITEMS.map(function () { return false; });
+    function box(i) {
+      var id = 'it-' + i, want = values[id] !== undefined ? values[id] : cur[i];
+      var note = I18N.en['in_' + i] ? '<span class="x">' + esc(t('in_' + i)) + '</span>' : '';
+      return '<label class="' + (want !== cur[i] ? 'changed' : '') + '"><input type="checkbox" id="' + id + '"' + (want ? ' checked' : '') + (enabled ? '' : ' disabled') + '>' +
+        '<span class="n">' + esc(SRPatch.ITEMS[i]) + note + '</span></label>';
+    }
+    var eq = [], ps = [];
+    for (var i = 0; i < SRPatch.ITEMS.length; i++) (i < SRPatch.EQUIP_N ? eq : ps).push(box(i));
+    return '<div class="items"><h4>' + esc(t('it_equip')) + '</h4><div class="grid">' + eq.join('') + '</div>' +
+      '<h4>' + esc(t('it_personal')) + '</h4><p class="warn">' + esc(t('it_warn')) + '</p><div class="grid">' + ps.join('') + '</div></div>';
+  }
+  function itemValues() {
+    return SRPatch.ITEMS.map(function (_, i) { var c = $('it-' + i); return !!(c && c.checked); });
+  }
+  function itemChanges() {
+    if (!disk) return 0;
+    var cur = SRPatch.readItems(disk), want = itemValues(), n = 0;
+    for (var i = 0; i < cur.length; i++) if (cur[i] !== want[i]) n++;
+    return n;
+  }
+
+  function selected() {
+    return SRPatch.PATCHES.filter(function (p) { var c = $('p-' + p.id); return c && c.checked && !c.disabled; });
+  }
+  function updateSum() {
+    if (!disk) { sumEl.textContent = t('sumIdle'); goBtn.disabled = true; return; }
+    var s = selected();
+    if (!s.length) { sumEl.textContent = t('sumPick'); goBtn.disabled = true; return; }
+    sumEl.innerHTML = t('sumN', { n: '<b>' + s.length + '</b>', list: esc(s.map(function (p) { return t('p_' + p.id) + (p.kind === 'items' ? ' (' + t('it_changes', { n: itemChanges() }) + ')' : ''); }).join(', ')) });
+    goBtn.disabled = false;
+  }
+  groupsEl.addEventListener('change', function (e) {
+    if (e.target.id && e.target.id.indexOf('it-') === 0) {
+      var main = $('p-saveItems'), n = itemChanges();
+      if (main) main.checked = n > 0;
+      e.target.parentNode.className = SRPatch.readItems(disk)[+e.target.id.slice(3)] !== e.target.checked ? 'changed' : '';
+    }
+    rememberValues(); updateSum();
+  });
+  groupsEl.addEventListener('input', function (e) {
+    var m = e.target.id && e.target.id.match(/^v-(\w+)-(\d+)$/);
+    if (m && disk) {
+      var p = SRPatch.PATCHES.filter(function (x) { return x.id === m[1]; })[0], cur = SRPatch.current(disk, p);
+      e.target.parentNode.className = 'f' + (cur && String(e.target.value) !== String(cur[+m[2]]) ? ' changed' : '');
+      var main = $('p-' + p.id); if (main && !main.disabled) main.checked = fieldChanged(p);
+    }
+    rememberValues(); updateSum();
+  });
+
+  function load(f) {
+    var r = new FileReader();
+    r.onload = function () {
+      logEl.hidden = true; values = {};
+      try {
+        original = new Uint8Array(r.result);
+        disk = new SRPatch.Disk(new Uint8Array(original), f.name);
+        fileName = f.name; loadError = null;
+      } catch (e) { disk = null; loadError = e; }
+      renderSlot(); render();
+    };
+    r.readAsArrayBuffer(f);
+  }
+
+  slot.addEventListener('click', function () { fileIn.click(); });
+  slot.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } });
+  fileIn.addEventListener('change', function () { if (fileIn.files[0]) load(fileIn.files[0]); fileIn.value = ''; });
+  ['dragenter', 'dragover'].forEach(function (ev) { slot.addEventListener(ev, function (e) { e.preventDefault(); slot.classList.add('drag'); }); });
+  ['dragleave', 'drop'].forEach(function (ev) { slot.addEventListener(ev, function (e) { e.preventDefault(); slot.classList.remove('drag'); }); });
+  slot.addEventListener('drop', function (e) { var f = e.dataTransfer.files[0]; if (f) load(f); });
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('drop', function (e) { e.preventDefault(); });
+  document.querySelectorAll('[data-lang]').forEach(function (b) { b.addEventListener('click', function () { setLang(b.getAttribute('data-lang')); }); });
+
+  goBtn.addEventListener('click', function () {
+    var d = new SRPatch.Disk(new Uint8Array(original), fileName), lines = [], total = 0;
+    try {
+      selected().forEach(function (p) {
+        var v = p.kind === 'items' ? itemValues() : p.fields ? fieldValues(p) : undefined;
+        var n = SRPatch.apply(d, p, v); total += n;
+        lines.push(t('logLine', { title: t('p_' + p.id), val: p.fields ? ' = ' + v.join(' / ') : p.kind === 'items' ? ' (' + t('it_changes', { n: itemChanges() }) + ')' : '', n: n }));
+      });
+    } catch (e) { logEl.hidden = false; logEl.textContent = t('logFail', { msg: errText(e) }); return; }
+    var dot = fileName.lastIndexOf('.');
+    var out = (dot > 0 ? fileName.slice(0, dot) : fileName) + '-patched' + (dot > 0 ? fileName.slice(dot) : '.po');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([d.b], { type: 'application/octet-stream' }));
+    a.download = out; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    logEl.hidden = false;
+    logEl.textContent = lines.join('\n') + '\n\n' + t('logDone', { total: total, out: out });
+  });
+
+  setLang(pickLang());
+})();
+</script>
+</body>
+</html>

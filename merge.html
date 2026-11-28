@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Space Rogue One-Disk Builder</title>
+<meta name="description" content="Combine your own two Space Rogue 800K disks (Apple IIgs) into a single bootable disk, in the browser. English, 한국어, 日本語.">
+<meta property="og:title" content="Space Rogue One-Disk Builder">
+<meta property="og:description" content="Drop the two 800K Space Rogue disks you own and get one disk that runs without swapping. Runs entirely in your browser.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='3' fill='%2318202b'/%3E%3Crect x='9' y='2' width='14' height='9' rx='1' fill='%23c9ced6'/%3E%3Crect x='7' y='17' width='18' height='11' rx='1' fill='%23f7f8fa'/%3E%3Crect x='10' y='20' width='12' height='2' fill='%232753c9'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;700&family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Sans+JP:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one top-to-bottom workbench — disk slot → patch groups → sticky export bar */
+:root {
+  --bg: #f3f5f8;
+  --panel: #ffffff;
+  --ink: #18202b;
+  --muted: #5b6676;
+  --line: #d6dce5;
+  --chip: #edf0f4;
+  --accent: #2753c9;
+  --accent-soft: #e6ecfb;
+  --on-accent: #ffffff;
+  --btn-off: #b9c2cf;
+  --ok: #1d7a46;  --ok-soft: #e3f3ea;
+  --warn: #9a5b00; --warn-soft: #fbf0dc;
+  --bad: #b3261e; --bad-soft: #fbe5e3;
+  --f-display: "Space Grotesk", var(--f-script), system-ui, sans-serif;
+  --f-script: "IBM Plex Sans";
+  --f-body: var(--f-script), "IBM Plex Sans", system-ui, -apple-system, "Apple SD Gothic Neo", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+:root[lang="ko"] { --f-script: "IBM Plex Sans KR"; }
+:root[lang="ja"] { --f-script: "IBM Plex Sans JP"; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink); font: 15px/1.6 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 130px;
+}
+.wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 22px; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.eyebrow { font: 600 12px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+header h1 { font: 700 30px/1.15 var(--f-display); margin: 0 0 6px; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 64ch; }
+.langs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.langs button { background: transparent; color: var(--muted); font: 600 13px var(--f-body); padding: 5px 12px; border-radius: 999px; }
+.langs button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+.slot { border: 2px dashed var(--line); border-radius: 14px; background: var(--panel); padding: 22px; display: grid; gap: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+.slot:hover, .slot:focus-visible { border-color: var(--accent); outline: none; }
+.slot.drag { border-color: var(--accent); background: var(--accent-soft); }
+.slot-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.disk-icon { width: 54px; height: 54px; flex: none; border-radius: 6px; background: var(--ink); position: relative; }
+.disk-icon::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 18px; background: #c9ced6; border-radius: 0 0 3px 3px; }
+.disk-icon::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 6px; height: 20px; background: #f7f8fa; border-radius: 2px; }
+.slot h2 { font: 600 18px var(--f-display); margin: 0; overflow-wrap: anywhere; }
+.slot .hint { color: var(--muted); margin: 0; font-size: 14px; }
+.meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; margin: 0; }
+.meta div { min-width: 0; }
+.meta dt { font: 600 11px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.meta dd { margin: 0; font: 500 14px var(--f-mono); overflow-wrap: anywhere; }
+.notice { border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+.notice.warn { background: var(--warn-soft); color: var(--warn); }
+.notice.bad { background: var(--bad-soft); color: var(--bad); }
+
+.group { display: grid; gap: 10px; }
+.group h3 { font: 600 13px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 6px 0 0; }
+.group .sub { margin: -4px 0 2px; color: var(--muted); font-size: 13.5px; }
+.patch { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: start; }
+.patch.disabled { opacity: .55; }
+.patch input[type=checkbox] { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); }
+.patch .body { min-width: 0; }
+.patch label.t { font-weight: 700; cursor: pointer; }
+.patch .d { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
+.patch .where { font: 12px var(--f-mono); color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+.patch .val { display: flex; align-items: center; gap: 8px 22px; margin-top: 8px; flex-wrap: wrap; }
+.patch .val .f { display: flex; align-items: center; gap: 6px; }
+.patch .val .f.changed input { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.patch .val .now { font: 12px var(--f-mono); color: var(--muted); }
+.patch .val input { width: 110px; font: 500 14px var(--f-mono); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
+.patch .val input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.items { display: grid; gap: 10px; margin-top: 10px; }
+.items h4 { margin: 0; font: 600 12px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.items .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; }
+.items label { display: flex; gap: 8px; align-items: baseline; font: 14px var(--f-body); cursor: pointer; min-width: 0; }
+.items label input { accent-color: var(--accent); flex: none; transform: translateY(2px); }
+.items label .n { overflow-wrap: anywhere; }
+.items label .x { color: var(--muted); font-size: 12.5px; display: block; }
+.items label.changed .n { color: var(--accent); font-weight: 700; }
+.items .warn { margin: 0; color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; }
+.chip { font: 600 11.5px var(--f-mono); padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.bad { background: var(--bad-soft); color: var(--bad); }
+.chip.idle { background: var(--chip); color: var(--muted); }
+
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.bar .in { max-width: 860px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.bar .sum { color: var(--muted); font-size: 14px; min-width: 0; flex: 1 1 260px; }
+.bar .sum b { color: var(--ink); }
+button { font: 700 15px var(--f-body); border: 0; border-radius: 10px; padding: 11px 20px; cursor: pointer; background: var(--accent); color: var(--on-accent); }
+button:disabled { background: var(--btn-off); cursor: not-allowed; }
+button:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
+.log { font: 12.5px/1.55 var(--f-mono); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; overflow-x: auto; color: var(--muted); max-height: 260px; }
+footer { color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
+footer p { margin: 0; max-width: 72ch; }
+footer a { color: var(--accent); }
+.disclaimer { margin-top: 10px; border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--panel); border-radius: 10px; padding: 12px 16px; display: grid; gap: 6px; }
+.disclaimer h3 { margin: 0; font: 700 13px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--warn); }
+.disclaimer p { color: var(--ink); font-size: 13px; }
+footer .lic { font: 12px var(--f-mono); }
+.bar .backup { font-size: 12.5px; color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (max-width: 520px) { header h1 { font-size: 25px; } .patch { grid-template-columns: auto 1fr; } .patch .chip { grid-column: 2; justify-self: start; } }
+</style>
+<style>
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.slot.filled { border-style: solid; border-color: var(--ok); }
+.slot.bad { border-style: solid; border-color: var(--bad); }
+.slot .role { font: 600 11px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--muted); font-size: 14px; }
+.opt { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; }
+.opt label { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+.opt input[type=checkbox], .opt input[type=radio] { accent-color: var(--accent); transform: translateY(2px); }
+.opt .d { color: var(--muted); font-size: 13.5px; }
+.formats { display: flex; gap: 18px; flex-wrap: wrap; }
+.navlink { font-size: 14px; }
+.navlink a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <header>
+      <div class="eyebrow">Apple IIgs · Origin Systems 1989</div>
+      <h1 data-i18n="title"></h1>
+      <p data-i18n="subtitle"></p>
+    </header>
+    <div class="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="en">English</button>
+      <button type="button" data-lang="ko">한국어</button>
+      <button type="button" data-lang="ja">日本語</button>
+    </div>
+  </div>
+
+  <p class="navlink"><a href="index.html" id="toPatcher" data-i18n="toPatcher"></a></p>
+
+  <div class="slots">
+    <div class="slot" id="slotA" tabindex="0" role="button">
+      <div class="role" data-i18n="slotRole1"></div>
+      <div class="slot-row"><div class="disk-icon" aria-hidden="true"></div>
+        <div style="min-width:0"><h2 class="st"></h2><p class="hint"></p></div></div>
+      <input type="file" accept=".po,.2mg,.2img" hidden>
+    </div>
+    <div class="slot" id="slotB" tabindex="0" role="button">
+      <div class="role" data-i18n="slotRole2"></div>
+      <div class="slot-row"><div class="disk-icon" aria-hidden="true"></div>
+        <div style="min-width:0"><h2 class="st"></h2><p class="hint"></p></div></div>
+      <input type="file" accept=".po,.2mg,.2img" hidden>
+    </div>
+  </div>
+  <div id="notices" style="display:grid;gap:8px"></div>
+
+  <section class="group">
+    <h3 data-i18n="howTitle"></h3>
+    <ol class="steps">
+      <li data-i18n="step1"></li><li data-i18n="step2"></li><li data-i18n="step3"></li>
+      <li data-i18n="step4"></li><li data-i18n="step5"></li>
+    </ol>
+  </section>
+
+  <section class="opt">
+    <label><input type="checkbox" id="optCredit" checked><span><b data-i18n="optCredit"></b><br><span class="d" data-i18n="optCreditD"></span></span></label>
+    <div class="formats" role="radiogroup">
+      <label><input type="radio" name="fmt" id="fmt2mg" value="2mg" checked><span>.2mg</span></label>
+      <label><input type="radio" name="fmt" id="fmtPo" value="po"><span>.po</span></label>
+      <span class="d" data-i18n="fmtHint"></span>
+    </div>
+  </section>
+
+  <div class="log" id="log" hidden></div>
+
+  <footer>
+    <p data-i18n="foot1"></p>
+    <p data-i18n="foot2"></p>
+    <section class="disclaimer" aria-labelledby="discTitle">
+      <h3 id="discTitle" data-i18n="discTitle"></h3>
+      <p data-i18n="disc1"></p>
+      <p data-i18n="disc2"></p>
+      <p data-i18n="disc3"></p>
+    </section>
+    <p class="lic"><a href="LICENSE">MIT License</a> · © 2026 apple2forever</p>
+  </footer>
+</div>
+
+<div class="bar">
+  <div class="in">
+    <div class="sum"><div id="sum"></div><div class="backup" data-i18n="backupHint"></div></div>
+    <button id="go" type="button" disabled></button>
+  </div>
+</div>
+
+<script>
+/*MERGE-CORE-BEGIN*/
+var SRMerge = (function () {
+  'use strict';
+  var BS = 512;
+  function err(code, params) { var e = new Error(code); e.code = code; e.params = params || {}; return e; }
+  function u16(a, o) { return a[o] | a[o + 1] << 8; }
+  function p16(a, o, v) { a[o] = v & 255; a[o + 1] = (v >> 8) & 255; }
+
+  // Raw 800K image in ProDOS order. Accepts .po or a ProDOS-order .2mg (payload only).
+  function unwrap(bytes) {
+    if (bytes[0] === 0x32 && bytes[1] === 0x49 && bytes[2] === 0x4D && bytes[3] === 0x47) {
+      var fmt = bytes[0x0C] | bytes[0x0D] << 8;
+      if (fmt !== 1) throw err('order');
+      var off = bytes[0x18] | bytes[0x19] << 8 | bytes[0x1A] << 16 | bytes[0x1B] << 24;
+      var len = bytes[0x1C] | bytes[0x1D] << 8 | bytes[0x1E] << 16 | bytes[0x1F] << 24;
+      return bytes.slice(off, off + len);
+    }
+    return bytes.slice(0);
+  }
+
+  // ---- ProDOS volume with block allocation (mirrors the reference Python builder) ----
+  function Vol(data) {
+    this.d = data;
+    if (data.length !== 819200) throw err('size', { n: data.length });
+    if ((data[2 * BS + 4] >> 4) !== 0xF || data[2 * BS + 0x23] !== 0x27) throw err('notProdos');   // storage $F + entry length $27
+    var h = 2 * BS + 4;
+    this.bitmap = u16(data, h + 0x23);
+    this.total = u16(data, h + 0x25);
+  }
+  Vol.prototype.eoff = function (blk, i) { return blk * BS + 4 + i * 0x27; };
+  Vol.prototype.next = function (blk) { return u16(this.d, blk * BS + 2); };
+  Vol.prototype.dirBlocks = function () { var out = [], b = 2, g = 0; while (b && g++ < 64) { out.push(b); b = this.next(b); } return out; };
+  Vol.prototype.volume = function () { var o = this.eoff(2, 0), n = this.d[o] & 15, s = ''; for (var i = 0; i < n; i++) s += String.fromCharCode(this.d[o + 1 + i]); return s; };
+  Vol.prototype.entries = function () {
+    var out = [], bl = this.dirBlocks();
+    for (var bi = 0; bi < bl.length; bi++) for (var i = 0; i < 13; i++) {
+      if (bi === 0 && i === 0) continue;
+      var o = this.eoff(bl[bi], i);
+      if (this.d[o] >> 4) out.push({ blk: bl[bi], i: i, o: o, e: this.d.slice(o, o + 0x27) });
+    }
+    return out;
+  };
+  Vol.prototype.name = function (e) { var n = e[0] & 15, s = ''; for (var i = 0; i < n; i++) s += String.fromCharCode(e[1 + i]); return s; };
+  Vol.prototype.find = function (name) { var es = this.entries(); for (var k = 0; k < es.length; k++) if (this.name(es[k].e) === name) return es[k]; return null; };
+  Vol.prototype.dataBlocks = function (e) {
+    var st = e[0] >> 4, key = u16(e, 0x11), eof = e[0x15] | e[0x16] << 8 | e[0x17] << 16;
+    if (st === 1) return [key];
+    if (st !== 2) throw err('storage', { st: st });
+    var out = [], n = Math.ceil(eof / BS);
+    for (var k = 0; k < n; k++) out.push(this.d[key * BS + k] | this.d[key * BS + 256 + k] << 8);
+    return out;
+  };
+  Vol.prototype.read = function (e) {
+    var eof = e[0x15] | e[0x16] << 8 | e[0x17] << 16, bl = this.dataBlocks(e), out = new Uint8Array(eof);
+    for (var k = 0; k < bl.length; k++) {
+      var chunk = this.d.subarray(bl[k] * BS, bl[k] * BS + BS);
+      out.set(chunk.subarray(0, Math.min(BS, eof - k * BS)), k * BS);
+    }
+    return out;
+  };
+  Vol.prototype.fileByte = function (name, off) { var f = this.find(name); return f ? this.dataBlocks(f.e)[off >> 9] * BS + (off & 511) : -1; };
+  Vol.prototype.isFree = function (b) { return (this.d[this.bitmap * BS + (b >> 3)] >> (7 - (b & 7))) & 1; };
+  Vol.prototype.setFree = function (b, free) {
+    var i = this.bitmap * BS + (b >> 3), m = 1 << (7 - (b & 7));
+    this.d[i] = free ? this.d[i] | m : this.d[i] & ~m & 255;
+  };
+  Vol.prototype.alloc = function () {
+    for (var b = 0; b < this.total; b++) if (this.isFree(b)) { this.setFree(b, false); this.d.fill(0, b * BS, b * BS + BS); return b; }
+    throw err('full');
+  };
+  Vol.prototype.store = function (data) {
+    var eof = data.length;
+    if (eof <= BS) { var kb = this.alloc(); this.d.set(data, kb * BS); return { st: 1, key: kb, used: 1 }; }
+    var n = Math.ceil(eof / BS); if (n > 256) throw err('tooBig');
+    var ix = this.alloc(), used = 1;
+    for (var k = 0; k < n; k++) {
+      var db = this.alloc(); used++;
+      this.d.set(data.subarray(k * BS, Math.min(eof, k * BS + BS)), db * BS);
+      this.d[ix * BS + k] = db & 255; this.d[ix * BS + 256 + k] = db >> 8;
+    }
+    return { st: 2, key: ix, used: used };
+  };
+  Vol.prototype.freeSlot = function () {
+    var bl = this.dirBlocks();
+    for (var bi = 0; bi < bl.length; bi++) for (var i = 0; i < 13; i++) {
+      if (bi === 0 && i === 0) continue;
+      if (!(this.d[this.eoff(bl[bi], i)] >> 4)) return { blk: bl[bi], i: i };
+    }
+    var last = bl[bl.length - 1], nb = this.alloc();       // extend the root directory chain
+    p16(this.d, nb * BS, last);
+    p16(this.d, last * BS + 2, nb);
+    return { blk: nb, i: 1 };
+  };
+  Vol.prototype.fileCount = function (delta) { var o = this.eoff(2, 0) + 0x21; p16(this.d, o, u16(this.d, o) + delta); };
+
+  function makeEntry(src, st, key, used, eof) {
+    var e = new Uint8Array(0x27), n = src[0] & 15;
+    e[0] = st << 4 | n; e.set(src.subarray(1, 1 + n), 1);
+    e[0x10] = src[0x10]; p16(e, 0x11, key); p16(e, 0x13, used);
+    e[0x15] = eof & 255; e[0x16] = (eof >> 8) & 255; e[0x17] = (eof >> 16) & 255;
+    e.set(src.subarray(0x18, 0x1C), 0x18);       // created
+    e[0x1E] = 0xE3;                               // access
+    e[0x1F] = src[0x1F]; e[0x20] = src[0x20];     // aux (load address)
+    e.set(src.subarray(0x18, 0x1C), 0x21);       // modified = created
+    p16(e, 0x25, 2);                              // header pointer
+    return e;
+  }
+
+  // ---- byte patches (file offsets) ----
+  var PREFIX = { file: 'MAIN', off: 0x348, orig: 0x91, patch: 0x97 };                 // LDX #<"/DATA" -> #<"/BOOT"
+  var CHAIN1 = { off: 0x582, orig: [0xEE, 0xB7, 0xD3], patch: [0x4C, 0xEA, 0xDF] };    // INC $D3B7 -> JMP $DFEA
+  var CHAIN2 = { off: 0x11EA, patch: [0xAD, 0x02, 0xD6, 0x8D, 0xB7, 0xD3, 0xAD, 0x03, 0xD6, 0x8D, 0xB8, 0xD3, 0x0D, 0x02, 0xD6, 0xF0, 0x03, 0x4C, 0x2A, 0xD3, 0x38, 0x60] };
+  var STR = { off: 0x55A2, orig: [0x69, 0x09, 0x8D, 0x66, 0xB6, 0xA9, 0x00, 0x69, 0x00, 0x8D, 0x67, 0xB6] };
+  var CREDIT = { off: 0x1D3, orig: [0xCD,0xE9,0xE3,0xF2,0xEF,0xC4,0xEF,0xF3,0xA0,0xA8,0xC3,0xA9,0xA0,0xB1,0xB9,0xB8,0xB9,0xA0,0xE2,0xF9,0xD4,0xEF,0xE4,0xE4,0xA0,0xCD,0xE9,0xF4,0xE3,0xE8,0xE5,0xEC,0xEC,0xA0,0xD0,0xEF,0xF2,0xF4,0xE5,0xF2] };
+
+  function readAt(v, name, off, n) { var out = []; for (var i = 0; i < n; i++) out.push(v.d[v.fileByte(name, off + i)]); return out; }
+  function eq(a, b) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+
+  // Identify one disk: 'boot' | 'data' | throws
+  function inspect(bytes) {
+    var v = new Vol(unwrap(bytes)), vol = v.volume();
+    var has = function (n) { return !!v.find(n); };
+    if (has('MAIN') && has('MAIN1') && has('PRODOS') && !has('STRING.CMP')) {
+      if (v.d[v.fileByte('MAIN', PREFIX.off)] !== PREFIX.orig) throw err('bootPatched');
+      if (!eq(readAt(v, 'PRODOS', CHAIN1.off, 3), CHAIN1.orig)) throw err('bootPatched');
+      if (!eq(readAt(v, 'MAIN1', STR.off, 12), STR.orig)) throw err('bootUnknown');
+      return { role: 'boot', volume: vol, files: v.entries().length };
+    }
+    if (has('STRING.CMP') && has('Q0') && !has('MAIN')) return { role: 'data', volume: vol, files: v.entries().length };
+    if (has('MAIN') && has('STRING.CMP')) throw err('already');
+    throw err('notSR');
+  }
+
+  function build(bootBytes, dataBytes, opts) {
+    opts = opts || {};
+    var vol = new Vol(unwrap(bootBytes)), src = new Vol(unwrap(dataBytes)), log = [];
+    var added = 0;
+    src.entries().forEach(function (x) {                       // 1. copy every /DATA file into the /BOOT root
+      var nm = src.name(x.e);
+      if (nm === 'FINDER.DATA') return;
+      if (vol.find(nm)) throw err('dup', { name: nm });
+      var data = src.read(x.e), r = vol.store(data), slot = vol.freeSlot();
+      vol.d.set(makeEntry(x.e, r.st, r.key, r.used, data.length), vol.eoff(slot.blk, slot.i));
+      added++;
+    });
+    vol.fileCount(added);
+    log.push(['copied', { n: added, chain: vol.dirBlocks().join(' → ') }]);
+    var fd = vol.find('FINDER.DATA');                            // 2. drop the boot disk's Finder metadata
+    if (fd) {
+      var blks = (fd.e[0] >> 4) === 2 ? [u16(fd.e, 0x11)].concat(vol.dataBlocks(fd.e)) : vol.dataBlocks(fd.e);
+      blks.forEach(function (b) { vol.setFree(b, true); });
+      vol.d[fd.o] = 0; vol.fileCount(-1);
+      log.push(['finder', {}]);
+    }
+    vol.d[vol.fileByte(PREFIX.file, PREFIX.off)] = PREFIX.patch;   // 3. every file now lives on /BOOT
+    log.push(['prefix', {}]);
+    CHAIN1.patch.forEach(function (b, i) { vol.d[vol.fileByte('PRODOS', CHAIN1.off + i)] = b; });   // 4. MicroDos follows the directory chain
+    CHAIN2.patch.forEach(function (b, i) {
+      var a = vol.fileByte('PRODOS', CHAIN2.off + i);
+      if (vol.d[a] !== 0) throw err('bootUnknown');
+      vol.d[a] = b;
+    });
+    log.push(['chain', {}]);
+    var sc = vol.find('STRING.CMP'), sb = vol.dataBlocks(sc.e), base = sb[1];      // 5. text blocks
+    for (var k = 1; k < sb.length; k++) if (sb[k] !== base + k - 1) throw err('frag');
+    vol.d[vol.fileByte('MAIN1', STR.off + 1)] = base & 255;
+    vol.d[vol.fileByte('MAIN1', STR.off + 6)] = base >> 8;
+    log.push(['strings', { first: base }]);
+    if (opts.credit) {                                            // 6. original title credit
+      var txt = readAt(vol, 'PRODOS', CREDIT.off, CREDIT.orig.length).map(function (c) { return String.fromCharCode(c & 0x7F); }).join('');
+      if (txt.indexOf('Club 96') >= 0) {
+        CREDIT.orig.forEach(function (b, i) { vol.d[vol.fileByte('PRODOS', CREDIT.off + i)] = b; });
+        log.push(['credit', {}]);
+      }
+    }
+    var out = vol.d;
+    if (opts.format === '2mg') {
+      var h = new Uint8Array(64 + out.length);
+      h.set([0x32, 0x49, 0x4D, 0x47, 0x53, 0x48, 0x45, 0x50, 0x40, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00,
+             0x00, 0x00, 0x00, 0x00, 0x40, 0x06, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x80, 0x0C, 0x00]);
+      h.set(out, 64); out = h;
+    }
+    return { bytes: out, log: log };
+  }
+  return { inspect: inspect, build: build, unwrap: unwrap };
+})();
+if (typeof module !== 'undefined') module.exports = SRMerge;
+/*MERGE-CORE-END*/
+
+var I18N = {
+  en: {
+    title: 'Space Rogue One-Disk Builder',
+    subtitle: 'The 800K release of Space Rogue comes on two disks. Drop both of your disk images here and get a single disk that boots and plays without any swapping. Everything happens in your browser; nothing is uploaded.',
+    toPatcher: '← Back to the disk patcher',
+    slotRole1: 'Disk 1', slotRole2: 'Disk 2',
+    slotEmpty: 'Drop a disk image', slotHint: '800K .2mg or .po — either disk, in any order',
+    slotBoot: 'Boot disk (/{vol})', slotData: 'Data disk (/{vol})', slotFiles: '{name} · {n} files',
+    howTitle: 'What the builder does',
+    step1: 'Copies all files from the data disk into the boot disk’s main folder.',
+    step2: 'Points the game at the boot disk for every file.',
+    step3: 'Teaches the game’s disk routine to find more than 51 files on one disk (25 bytes).',
+    step4: 'Tells the text system where its strings now live, so walking inside stations works (2 bytes).',
+    step5: 'Optionally restores the original title credit. Your saved game is carried over unchanged.',
+    optCredit: 'Restore the original title credit',
+    optCreditD: 'Replaces the “Club 96 Presents” crack banner with the original “MicroDos (C) 1989 by Todd Mitchell Porter”.',
+    fmtHint: 'Output format',
+    go: 'Build and download',
+    sumNeed: 'Drop the boot disk and the data disk.',
+    sumNeedOne: 'Now drop the other disk.',
+    sumReady: 'Ready: boot disk + data disk → one 800K disk.',
+    n_same: 'Both images are the same kind of disk. You need one boot disk and one data disk.',
+    n_save: 'Old Game continues the game saved on your data disk. Choose New Game for a fresh start.',
+    err_order: 'This 2IMG image is not in ProDOS order.',
+    err_size: 'This is not an 800K image ({n} bytes). The builder only works with the 3.5" release.',
+    err_notProdos: 'No ProDOS volume found in this image.',
+    err_notSR: 'This doesn’t look like a Space Rogue disk.',
+    err_already: 'This image already contains both disks. Open it in the disk patcher instead.',
+    err_bootPatched: 'This boot disk has already been modified for one-disk use.',
+    err_bootUnknown: 'This boot disk doesn’t match the known 800K release.',
+    err_dup: 'Both disks contain a file named {name}.',
+    err_full: 'The combined files don’t fit on one 800K disk.',
+    err_frag: 'The text file ended up split across the disk; the build was stopped.',
+    err_tooBig: 'A file is larger than this builder supports.',
+    err_storage: 'A file uses a storage type this builder doesn’t support.',
+    log_copied: '✓ Copied {n} files (directory blocks {chain})',
+    log_finder: '✓ Removed the boot disk’s Finder metadata (FINDER.DATA)',
+    log_prefix: '✓ Game now loads every file from the boot disk (1 byte)',
+    log_chain: '✓ Disk routine follows the full directory (25 bytes)',
+    log_strings: '✓ Text system points at block {first} (2 bytes)',
+    log_credit: '✓ Original title credit restored',
+    logDone: 'Saved as {out}. Your original images are unchanged.',
+    logFail: 'Nothing was saved: {msg}',
+    foot1: 'Use the disk images of the 800K (3.5") release. The result is one 800K disk that boots on an Apple IIgs or an emulator from a 3.5" drive.',
+    foot2: 'After building, you can open the new disk in the disk patcher to add optional patches. This page contains no game data.',
+    discTitle: 'Disclaimer',
+    disc1: 'This is an unofficial fan-made tool, provided as is, without warranty of any kind. Building and patching change the game’s code and saved data, and can cause errors, crashes, corrupted saves or a game that can no longer be finished.',
+    disc2: 'You use it at your own risk. The authors accept no responsibility for any damage or loss, including damaged disk images, lost saved games or lost progress. Always keep your original images.',
+    disc3: 'Not affiliated with or endorsed by Origin Systems or any current rights holder of Space Rogue. Use only disk images you are entitled to use.',
+    backupHint: 'Keep your original images. The result is saved as a new file.'
+  },
+  ko: {
+    title: 'Space Rogue 1장 디스크 만들기',
+    subtitle: 'Space Rogue 800K판은 디스크 2장으로 되어 있습니다. 갖고 계신 두 디스크 이미지를 넣으면 디스크를 바꿔 끼우지 않고 부팅·플레이할 수 있는 1장짜리 디스크를 만듭니다. 모든 처리는 브라우저 안에서 하며 파일을 어디에도 올리지 않습니다.',
+    toPatcher: '← 디스크 패처로 돌아가기',
+    slotRole1: '디스크 1', slotRole2: '디스크 2',
+    slotEmpty: '디스크 이미지를 놓으세요', slotHint: '800K .2mg 또는 .po — 어느 디스크든, 순서 상관없이',
+    slotBoot: '부트 디스크 (/{vol})', slotData: '데이터 디스크 (/{vol})', slotFiles: '{name} · 파일 {n}개',
+    howTitle: '이 페이지가 하는 일',
+    step1: '데이터 디스크의 파일을 모두 부트 디스크의 최상위 폴더로 복사합니다.',
+    step2: '게임이 모든 파일을 부트 디스크에서 읽도록 바꿉니다.',
+    step3: '한 디스크에서 51개가 넘는 파일을 찾을 수 있도록 게임의 디스크 루틴을 고칩니다 (25바이트).',
+    step4: '텍스트 시스템이 문자열의 새 위치를 읽도록 맞춰 스테이션 안을 걸어 다닐 수 있게 합니다 (2바이트).',
+    step5: '원하면 시작 화면 문구를 원래대로 되돌립니다. 세이브는 그대로 옮겨집니다.',
+    optCredit: '시작 화면 문구를 원래 저작권 표기로',
+    optCreditD: '“Club 96 Presents” 크랙 표기를 원래의 “MicroDos (C) 1989 by Todd Mitchell Porter”로 되돌립니다.',
+    fmtHint: '저장 형식',
+    go: '만들고 내려받기',
+    sumNeed: '부트 디스크와 데이터 디스크를 넣으세요.',
+    sumNeedOne: '나머지 디스크도 넣으세요.',
+    sumReady: '준비 완료: 부트 + 데이터 → 800K 1장.',
+    n_same: '두 이미지가 같은 종류의 디스크입니다. 부트 디스크와 데이터 디스크가 하나씩 필요합니다.',
+    n_save: 'Old Game은 데이터 디스크에 저장된 게임을 이어 합니다. 처음부터 하려면 New Game을 고르세요.',
+    err_order: '이 2IMG 이미지는 ProDOS 순서가 아닙니다.',
+    err_size: '800K 이미지가 아닙니다 ({n}바이트). 3.5"판만 지원합니다.',
+    err_notProdos: '이 이미지에서 ProDOS 볼륨을 찾지 못했습니다.',
+    err_notSR: 'Space Rogue 디스크가 아닌 것 같습니다.',
+    err_already: '이미 두 디스크가 합쳐진 이미지입니다. 디스크 패처에서 여세요.',
+    err_bootPatched: '이미 1장용으로 고친 부트 디스크입니다.',
+    err_bootUnknown: '알려진 800K판 부트 디스크와 다릅니다.',
+    err_dup: '두 디스크에 {name} 파일이 모두 있습니다.',
+    err_full: '합친 파일이 800K 디스크 한 장에 들어가지 않습니다.',
+    err_frag: '텍스트 파일이 디스크에 나뉘어 저장돼 중단했습니다.',
+    err_tooBig: '이 도구가 지원하는 크기보다 큰 파일이 있습니다.',
+    err_storage: '이 도구가 지원하지 않는 저장 방식의 파일이 있습니다.',
+    log_copied: '✓ 파일 {n}개 복사 (디렉터리 블록 {chain})',
+    log_finder: '✓ 부트 디스크의 Finder 정보(FINDER.DATA) 제거',
+    log_prefix: '✓ 게임이 모든 파일을 부트 디스크에서 읽음 (1바이트)',
+    log_chain: '✓ 디스크 루틴이 디렉터리 전체를 읽음 (25바이트)',
+    log_strings: '✓ 텍스트 시스템이 {first}번 블록을 가리킴 (2바이트)',
+    log_credit: '✓ 원래 시작 화면 문구 복원',
+    logDone: '{out}(으)로 저장했습니다. 원본 이미지는 그대로입니다.',
+    logFail: '저장하지 않았습니다: {msg}',
+    foot1: '800K(3.5")판 디스크 이미지를 사용하세요. 결과물은 Apple IIgs나 에뮬레이터의 3.5" 드라이브에서 부팅하는 800K 디스크 1장입니다.',
+    foot2: '만든 디스크는 디스크 패처에서 열어 원하는 패치를 더할 수 있습니다. 이 페이지에는 게임 데이터가 들어 있지 않습니다.',
+    discTitle: '면책 조항',
+    disc1: '이 도구는 비공식 팬 제작물이며, 어떠한 보증도 없이 있는 그대로 제공됩니다. 합치기와 패치는 게임 코드와 세이브 데이터를 바꾸므로 오류, 멈춤, 세이브 손상, 끝까지 진행할 수 없는 상태를 일으킬 수 있습니다.',
+    disc2: '사용에 따른 위험은 사용자에게 있습니다. 제작자는 디스크 이미지 손상, 세이브 유실, 진행 상황 손실을 포함한 어떠한 피해나 손실에도 책임을 지지 않습니다. 원본 이미지는 반드시 따로 보관하세요.',
+    disc3: 'Origin Systems 및 Space Rogue의 현 권리자와 관련이 없으며 이들의 승인을 받지 않았습니다. 사용할 권리가 있는 디스크 이미지만 사용하세요.',
+    backupHint: '원본 이미지는 따로 보관하세요. 결과는 새 파일로 저장됩니다.'
+  },
+  ja: {
+    title: 'Space Rogue 1枚ディスク作成',
+    subtitle: 'Space Rogue の 800K 版はディスク2枚組です。お手持ちの2枚のディスクイメージを入れると、入れ替えなしで起動・プレイできる1枚のディスクを作ります。処理はすべてブラウザ内で行い、ファイルはアップロードしません。',
+    toPatcher: '← ディスクパッチャーに戻る',
+    slotRole1: 'ディスク 1', slotRole2: 'ディスク 2',
+    slotEmpty: 'ディスクイメージをドロップ', slotHint: '800K の .2mg または .po — どちらのディスクでも、順不同',
+    slotBoot: 'ブートディスク（/{vol}）', slotData: 'データディスク（/{vol}）', slotFiles: '{name} · {n} ファイル',
+    howTitle: 'このページが行うこと',
+    step1: 'データディスクのファイルをすべてブートディスクの最上位フォルダにコピーします。',
+    step2: 'ゲームがすべてのファイルをブートディスクから読むように変えます。',
+    step3: '1枚のディスクで 51 個を超えるファイルを探せるよう、ゲームのディスクルーチンを直します（25 バイト）。',
+    step4: 'テキストシステムが文字列の新しい位置を読むように合わせ、ステーション内を歩けるようにします（2 バイト）。',
+    step5: '必要ならタイトルの表記を元に戻します。セーブデータはそのまま引き継ぎます。',
+    optCredit: 'タイトルの表記を元の著作権表示に戻す',
+    optCreditD: '「Club 96 Presents」というクラック表記を、元の「MicroDos (C) 1989 by Todd Mitchell Porter」に戻します。',
+    fmtHint: '保存形式',
+    go: '作成してダウンロード',
+    sumNeed: 'ブートディスクとデータディスクを入れてください。',
+    sumNeedOne: 'もう1枚のディスクも入れてください。',
+    sumReady: '準備完了：ブート + データ → 800K 1枚。',
+    n_same: '2つのイメージが同じ種類のディスクです。ブートディスクとデータディスクが1枚ずつ必要です。',
+    n_save: 'Old Game はデータディスクに保存されたゲームの続きです。最初から遊ぶには New Game を選んでください。',
+    err_order: 'この 2IMG イメージは ProDOS 順ではありません。',
+    err_size: '800K イメージではありません（{n} バイト）。3.5" 版だけに対応しています。',
+    err_notProdos: 'このイメージに ProDOS ボリュームが見つかりません。',
+    err_notSR: 'Space Rogue のディスクではないようです。',
+    err_already: 'すでに2枚を統合したイメージです。ディスクパッチャーで開いてください。',
+    err_bootPatched: 'すでに1枚用に修正されたブートディスクです。',
+    err_bootUnknown: '既知の 800K 版ブートディスクと一致しません。',
+    err_dup: '両方のディスクに {name} というファイルがあります。',
+    err_full: '統合したファイルが 800K ディスク1枚に収まりません。',
+    err_frag: 'テキストファイルがディスク上で分割されたため中止しました。',
+    err_tooBig: 'このツールが対応する大きさを超えるファイルがあります。',
+    err_storage: 'このツールが対応していない保存形式のファイルがあります。',
+    log_copied: '✓ {n} 個のファイルをコピー（ディレクトリブロック {chain}）',
+    log_finder: '✓ ブートディスクの Finder 情報（FINDER.DATA）を削除',
+    log_prefix: '✓ ゲームがすべてのファイルをブートディスクから読む（1 バイト）',
+    log_chain: '✓ ディスクルーチンがディレクトリ全体を読む（25 バイト）',
+    log_strings: '✓ テキストシステムがブロック {first} を指す（2 バイト）',
+    log_credit: '✓ 元のタイトル表記を復元',
+    logDone: '{out} として保存しました。元のイメージはそのままです。',
+    logFail: '保存しませんでした：{msg}',
+    foot1: '800K（3.5"）版のディスクイメージを使ってください。できあがるのは、Apple IIgs やエミュレーターの 3.5" ドライブから起動する 800K ディスク1枚です。',
+    foot2: '作成したディスクはディスクパッチャーで開き、好きなパッチを追加できます。このページにゲームデータは含まれていません。',
+    discTitle: '免責事項',
+    disc1: 'このツールは非公式のファン制作物で、いかなる保証もなく現状のまま提供されます。統合やパッチはゲームのコードとセーブデータを書き換えるため、エラー、フリーズ、セーブデータの破損、最後まで進めなくなる状態を引き起こすことがあります。',
+    disc2: 'ご利用は自己責任でお願いします。制作者は、ディスクイメージの破損、セーブデータや進行状況の消失を含む、いかなる損害や損失についても責任を負いません。元のイメージは必ず別に保管してください。',
+    disc3: 'Origin Systems および Space Rogue の現在の権利者とは関係がなく、その承認も受けていません。利用する権利のあるディスクイメージだけを使ってください。',
+    backupHint: '元のイメージは別に保管してください。結果は新しいファイルとして保存されます。'
+  }
+};
+
+(function () {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  var $ = function (id) { return document.getElementById(id); };
+  var lang = 'en', slots = { A: null, B: null };   // { name, bytes, info } | { name, error }
+  var goBtn = $('go'), logEl = $('log');
+
+  function t(key, p) {
+    var s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+    return s.replace(/\{(\w+)\}/g, function (_, k) { return p && p[k] !== undefined ? p[k] : ''; });
+  }
+  function errText(e) { return e && e.code ? t('err_' + e.code, e.params) : String(e && e.message || e); }
+  function pickLang() {
+    var q = (location.search.match(/[?&]lang=(en|ko|ja)/) || [])[1];
+    if (q) return q;
+    try { var s = localStorage.getItem('srpatch-lang'); if (I18N[s]) return s; } catch (e) {}
+    var nav = ((navigator.languages && navigator.languages[0]) || navigator.language || 'en').toLowerCase();
+    return nav.indexOf('ko') === 0 ? 'ko' : nav.indexOf('ja') === 0 ? 'ja' : 'en';
+  }
+  function setLang(l) {
+    lang = l; document.documentElement.lang = l; document.title = t('title');
+    try { localStorage.setItem('srpatch-lang', l); } catch (e) {}
+    document.querySelectorAll('[data-lang]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-lang') === l ? 'true' : 'false'); });
+    document.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
+    $('toPatcher').href = 'index.html?lang=' + l;
+    goBtn.textContent = t('go');
+    renderSlots();
+  }
+
+  function pair() {
+    var a = slots.A, b = slots.B;
+    if (!a || !b || a.error || b.error) return null;
+    if (a.info.role === b.info.role) return 'same';
+    return a.info.role === 'boot' ? { boot: a, data: b } : { boot: b, data: a };
+  }
+  function renderSlots() {
+    ['A', 'B'].forEach(function (k) {
+      var el = $('slot' + k), s = slots[k];
+      el.classList.remove('filled', 'bad');
+      var st = el.querySelector('.st'), hint = el.querySelector('.hint');
+      el.setAttribute('aria-label', t(k === 'A' ? 'slotRole1' : 'slotRole2'));
+      if (!s) { st.textContent = t('slotEmpty'); hint.textContent = t('slotHint'); return; }
+      if (s.error) { el.classList.add('bad'); st.textContent = s.name; hint.textContent = errText(s.error); return; }
+      el.classList.add('filled');
+      st.textContent = t(s.info.role === 'boot' ? 'slotBoot' : 'slotData', { vol: s.info.volume });
+      hint.textContent = t('slotFiles', { name: s.name, n: s.info.files });
+    });
+    var notices = $('notices'); notices.innerHTML = '';
+    var p = pair();
+    function note(cls, key) { var n = document.createElement('div'); n.className = 'notice ' + cls; n.textContent = t(key); notices.appendChild(n); }
+    if (p === 'same') note('bad', 'n_same');
+    else if (p) note('warn', 'n_save');
+    var filled = (slots.A && !slots.A.error ? 1 : 0) + (slots.B && !slots.B.error ? 1 : 0);
+    $('sum').textContent = p && p !== 'same' ? t('sumReady') : filled === 1 ? t('sumNeedOne') : t('sumNeed');
+    goBtn.disabled = !(p && p !== 'same');
+  }
+
+  function load(k, f) {
+    var r = new FileReader();
+    r.onload = function () {
+      logEl.hidden = true;
+      var bytes = new Uint8Array(r.result);
+      try { slots[k] = { name: f.name, bytes: bytes, info: SRMerge.inspect(bytes) }; }
+      catch (e) { slots[k] = { name: f.name, error: e }; }
+      renderSlots();
+    };
+    r.readAsArrayBuffer(f);
+  }
+  ['A', 'B'].forEach(function (k) {
+    var el = $('slot' + k), input = el.querySelector('input');
+    el.addEventListener('click', function () { input.click(); });
+    el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+    input.addEventListener('change', function () {
+      var fs = input.files;
+      if (fs[0]) load(k, fs[0]);
+      if (fs[1]) load(k === 'A' ? 'B' : 'A', fs[1]);
+      input.value = '';
+    });
+    input.multiple = true;
+    ['dragenter', 'dragover'].forEach(function (ev) { el.addEventListener(ev, function (e) { e.preventDefault(); el.classList.add('drag'); }); });
+    ['dragleave', 'drop'].forEach(function (ev) { el.addEventListener(ev, function (e) { e.preventDefault(); el.classList.remove('drag'); }); });
+    el.addEventListener('drop', function (e) {
+      var fs = e.dataTransfer.files;
+      if (fs[0]) load(k, fs[0]);
+      if (fs[1]) load(k === 'A' ? 'B' : 'A', fs[1]);   // dropping both files at once fills both slots
+    });
+  });
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('drop', function (e) { e.preventDefault(); });
+  document.querySelectorAll('[data-lang]').forEach(function (b) { b.addEventListener('click', function () { setLang(b.getAttribute('data-lang')); }); });
+
+  goBtn.addEventListener('click', function () {
+    var p = pair(); if (!p || p === 'same') return;
+    var fmt = $('fmtPo').checked ? 'po' : '2mg', res;
+    try { res = SRMerge.build(p.boot.bytes, p.data.bytes, { credit: $('optCredit').checked, format: fmt }); }
+    catch (e) { logEl.hidden = false; logEl.textContent = t('logFail', { msg: errText(e) }); return; }
+    var out = 'SpaceRogue-onedisk.' + fmt, a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([res.bytes], { type: 'application/octet-stream' }));
+    a.download = out; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    logEl.hidden = false;
+    logEl.textContent = res.log.map(function (l) { return t('log_' + l[0], l[1]); }).join('\n') + '\n\n' + t('logDone', { out: out });
+  });
+
+  setLang(pickLang());
+})();
+</script>
+</body>
+</html>

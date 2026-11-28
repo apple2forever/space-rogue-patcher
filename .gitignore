@@ -1,0 +1,12 @@
+# disk images contain game data — never commit them
+*.po
+*.2mg
+*.2img
+*.dsk
+*.do
+*.nib
+*.woz
+
+# editor settings
+.idea/
+.DS_Store
