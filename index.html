@@ -86,6 +86,8 @@ header p { margin: 0; color: var(--muted); max-width: 64ch; }
 .patch .val .now { font: 12px var(--f-mono); color: var(--muted); }
 .patch .val input { width: 110px; font: 500 14px var(--f-mono); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
 .patch .val input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.patch .val select { font: 500 14px var(--f-body, inherit); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); max-width: 100%; }
+.patch .val select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .items { display: grid; gap: 10px; margin-top: 10px; }
 .items h4 { margin: 0; font: 600 12px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .items .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; }
@@ -271,6 +273,11 @@ var SRPatch = (function () {
     { id: 'saveBeam', group: 'save', fixed: [{ off: 0x336, size: 1, value: 5 }] },
     { id: 'saveMissiles', group: 'save', fields: [{ off: 0x32F, size: 1, min: 0, max: 255, name: 'SM-1' },
       { off: 0x330, size: 1, min: 0, max: 255, name: 'Nova' }, { off: 0x331, size: 1, min: 0, max: 255, name: 'Plasma' }] },
+    // REPUTE $15D5 (0-5, strings 3960-3965) + progress $15D6; standings $15D9-$15DB signed −2..+2 (pirates, Guild, Imperium)
+    { id: 'saveRepute', group: 'save', progress: 0x328, fields: [{ off: 0x327, size: 1, min: 0, max: 5, choices: 'rep' }] },
+    { id: 'saveStanding', group: 'save', fields: [{ off: 0x32B, size: 1, min: -2, max: 2, signed: true, choices: 'std', nameKey: 'fn_pir' },
+      { off: 0x32C, size: 1, min: -2, max: 2, signed: true, choices: 'std', nameKey: 'fn_guild' },
+      { off: 0x32D, size: 1, min: -2, max: 2, signed: true, choices: 'std', nameKey: 'fn_imp' }] },
     { id: 'saveItems', group: 'items', kind: 'items' }
   ];
   var GROUPS = ['fix', 'code', 'data', 'save', 'items'];
@@ -282,7 +289,13 @@ var SRPatch = (function () {
     'ruby cube', "Tiwa's letter", 'psionic shield', 'microchip', "pilot's license", 'forged cargo papers',
     'amoebic lenses', 'blog globe', 'dilithium gem'];
   var EQUIP_N = 5;
-  function readField(d, f) { var v = d.rd('SAVE', f.off); if (f.size === 2) v |= d.rd('SAVE', f.off + 1) << 8; return v; }
+  function readField(d, f) {
+    var v = d.rd('SAVE', f.off); if (f.size === 2) v |= d.rd('SAVE', f.off + 1) << 8;
+    return f.signed && v > 127 ? v - 256 : v;
+  }
+  // progress toward the next REPUTE rank, as the game leaves it on promotion (MAIN $0FFC-$10CC):
+  // rank 0 = new-game value 5, rank 1 = 0 (8-bit loop wrap), rank n ≥ 2 = 7 × 2^(n−1)
+  function reputeProgress(r) { return r === 0 ? 5 : r === 1 ? 0 : 7 << (r - 1); }
   function writeField(d, f, v) {
     var n = 0;
     if (d.rd('SAVE', f.off) !== (v & 255)) { d.wr('SAVE', f.off, v & 255); n++; }
@@ -386,7 +399,12 @@ var SRPatch = (function () {
       var v = vals[k];
       if (typeof v !== 'number' || isNaN(v) || v !== Math.floor(v) || v < f.min || v > f.max) throw err('value', { id: p.id, min: f.min, max: f.max });
     });
+    var before = p.progress !== undefined ? readField(d, p.fields[0]) : null;
     p.fields.forEach(function (f, k) { n += writeField(d, f, vals[k]); });
+    if (p.progress !== undefined && vals[0] !== before) {
+      var pr = reputeProgress(vals[0]);
+      if (d.rd('SAVE', p.progress) !== pr) { d.wr('SAVE', p.progress, pr); n++; }
+    }
     return n;
   }
 
@@ -399,7 +417,7 @@ var SRPatch = (function () {
     };
   }
 
-  return { Disk: Disk, PATCHES: PATCHES, GROUPS: GROUPS, ITEMS: ITEMS, EQUIP_N: EQUIP_N, readItems: readItems, current: current,
+  return { reputeProgress: reputeProgress, Disk: Disk, PATCHES: PATCHES, GROUPS: GROUPS, ITEMS: ITEMS, EQUIP_N: EQUIP_N, readItems: readItems, current: current,
            status: status, apply: apply, describe: describe };
 })();
 if (typeof module !== 'undefined') module.exports = SRPatch;
@@ -451,6 +469,13 @@ var I18N = {
     p_saveBeam_d: 'Switches to the hidden beam tier above Particle (173 damage). No shop sells it.',
     p_saveMissiles: 'Missiles on board',
     p_saveMissiles_d: 'Sets how many SM-1, Nova and Plasma missiles are on board. The bay limit is only checked when buying.',
+    p_saveRepute: 'Repute (combat fame)',
+    p_saveRepute_d: 'Sets your fame rank. Duchess Avenstar hands out the main quest only at Fierce (2) or higher. The progress toward the next rank is set the way the game sets it on promotion.',
+    p_saveStanding: 'Faction standing',
+    p_saveStanding_d: 'Sets how the pirates, the Merchant Guild and the Imperium see you. Pirates Liked or better: Omar takes you straight to Gut. Imperium Disliked or worse: Orellian refuses the CRC-07 clearance form. The Manchi always hate you.',
+    fn_pir: 'Pirates', fn_guild: 'Guild', fn_imp: 'Imperium',
+    ch_rep_0: 'Unknown', ch_rep_1: 'Pesky', ch_rep_2: 'Fierce', ch_rep_3: 'Deadly', ch_rep_4: 'Ace', ch_rep_5: 'Invincible',
+    'ch_std_-2': 'Hated', 'ch_std_-1': 'Disliked', ch_std_0: 'Neutral', ch_std_1: 'Liked', ch_std_2: 'Ally',
     f_now: 'now {cur}', w_cur: 'Now {cur} → {new}', w_now: 'Now {cur}',
     g_items: 'Inventory (Old Game)', g_items_sub: 'Ticks show what the saved game holds now. Change them to add or remove items; only the ones you change are written.',
     p_saveItems: 'Edit inventory',
@@ -528,6 +553,13 @@ var I18N = {
     p_saveBeam_d: 'Particle 위의 숨겨진 빔 단계(데미지 173)로 바꿉니다. 상점에서는 팔지 않는 단계입니다.',
     p_saveMissiles: '미사일 보유 수',
     p_saveMissiles_d: 'SM-1·Nova·Plasma 미사일의 보유 수를 정합니다. 베이 한도는 살 때만 검사합니다.',
+    p_saveRepute: '명성',
+    p_saveRepute_d: '전투 명성 등급을 정합니다. 아벤스타 공작부인은 Fierce(2) 이상이어야 본편 임무를 줍니다. 다음 등급까지의 진행치는 게임이 승급할 때와 같은 값으로 맞춥니다.',
+    p_saveStanding: '세력 평판',
+    p_saveStanding_d: '해적·상인 길드·제국이 나를 보는 평판을 정합니다. 해적이 호감 이상이면 오마르가 바로 거트에게 안내하고, 제국이 비호감 이하이면 오렐리안이 CRC-07 출입허가를 거부합니다. 만치는 언제나 적대입니다.',
+    fn_pir: '해적', fn_guild: '길드', fn_imp: '제국',
+    ch_rep_0: 'Unknown (무명)', ch_rep_1: 'Pesky (성가신)', ch_rep_2: 'Fierce (사나운)', ch_rep_3: 'Deadly (치명적인)', ch_rep_4: 'Ace (에이스)', ch_rep_5: 'Invincible (무적)',
+    'ch_std_-2': '증오', 'ch_std_-1': '비호감', ch_std_0: '중립', ch_std_1: '호감', ch_std_2: '동맹',
     f_now: '현재 {cur}', w_cur: '현재 {cur} → {new}', w_now: '현재 {cur}',
     g_items: '인벤토리 (Old Game)', g_items_sub: '체크 표시는 지금 세이브에 있는 아이템입니다. 바꾸면 넣거나 뺍니다. 바꾼 아이템만 기록합니다.',
     p_saveItems: '인벤토리 편집',
@@ -605,6 +637,13 @@ var I18N = {
     p_saveBeam_d: 'Particle の上にある隠しビーム段階（ダメージ 173）に変えます。ショップでは買えません。',
     p_saveMissiles: '搭載ミサイル数',
     p_saveMissiles_d: 'SM-1・Nova・Plasma ミサイルの搭載数を決めます。ベイの上限は購入時にしか確認されません。',
+    p_saveRepute: '名声',
+    p_saveRepute_d: '戦闘での名声ランクを決めます。アヴェンスター公爵夫人は Fierce（2）以上でないと本編の任務をくれません。次のランクまでの進行値は、ゲームが昇格させるときと同じ値にします。',
+    p_saveStanding: '勢力の評判',
+    p_saveStanding_d: '海賊・商人ギルド・帝国からの評判を決めます。海賊が好感以上ならオマーがすぐガットに案内し、帝国が嫌悪以下ならオレリアンが CRC-07 許可証を拒みます。マンチは常に敵対です。',
+    fn_pir: '海賊', fn_guild: 'ギルド', fn_imp: '帝国',
+    ch_rep_0: 'Unknown（無名）', ch_rep_1: 'Pesky（厄介者）', ch_rep_2: 'Fierce（猛者）', ch_rep_3: 'Deadly（凄腕）', ch_rep_4: 'Ace（エース）', ch_rep_5: 'Invincible（無敵）',
+    'ch_std_-2': '憎悪', 'ch_std_-1': '嫌悪', ch_std_0: '中立', ch_std_1: '好感', ch_std_2: '同盟',
     f_now: '現在 {cur}', w_cur: '現在 {cur} → {new}', w_now: '現在 {cur}',
     g_items: 'インベントリ（Old Game）', g_items_sub: 'チェックはいまセーブデータにあるアイテムです。変えると追加・削除します。変えたアイテムだけを書き込みます。',
     p_saveItems: 'インベントリを編集',
@@ -754,11 +793,22 @@ var I18N = {
       var id = 'v-' + p.id + '-' + k, has = cur[k] !== undefined;
       var val = values[id] !== undefined ? values[id] : has ? cur[k] : '';
       var changed = has && String(val) !== String(cur[k]);
-      return '<span class="f' + (changed ? ' changed' : '') + '"><label for="' + id + '">' + esc(f.name || t('valueLabel')) + '</label>' +
-        '<input type="number" inputmode="numeric" id="' + id + '" min="' + f.min + '" max="' + f.max + '" value="' + esc(val) + '"' + (enabled ? '' : ' disabled') + '>' +
+      var label = f.nameKey ? t(f.nameKey) : f.name || t('valueLabel'), ctl;
+      if (f.choices) {
+        var opts = [];
+        for (var v = f.min; v <= f.max; v++) opts.push(v);
+        if (val !== '' && opts.indexOf(Number(val)) < 0) opts.unshift(Number(val));   // out-of-range value already in the save
+        ctl = '<select id="' + id + '"' + (enabled ? '' : ' disabled') + '>' + (val === '' ? '<option value="" selected>—</option>' : '') + opts.map(function (v) {
+          var key = 'ch_' + f.choices + '_' + v, txt = I18N.en[key] ? t(key) : String(v);
+          return '<option value="' + v + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc((v > 0 && f.signed ? '+' : '') + v + ' ' + txt) + '</option>';
+        }).join('') + '</select>';
+      } else {
+        ctl = '<input type="number" inputmode="numeric" id="' + id + '" min="' + f.min + '" max="' + f.max + '" value="' + esc(val) + '"' + (enabled ? '' : ' disabled') + '>';
+      }
+      return '<span class="f' + (changed ? ' changed' : '') + '"><label for="' + id + '">' + esc(label) + '</label>' + ctl +
         (f.unit ? '<span class="d">' + esc(f.unit) + '</span>' : '') +
-        (has ? '<span class="now">' + esc(t('f_now', { cur: cur[k] })) + '</span>' : '') + '</span>';
-    }).join('') + '<span class="d">(' + p.fields[0].min + '–' + p.fields[0].max + ')</span></div>';
+        (has ? '<span class="now">' + esc(t('f_now', { cur: f.choices && I18N.en['ch_' + f.choices + '_' + cur[k]] ? t('ch_' + f.choices + '_' + cur[k]) : cur[k] })) + '</span>' : '') + '</span>';
+    }).join('') + (p.fields[0].choices ? '' : '<span class="d">(' + p.fields[0].min + '–' + p.fields[0].max + ')</span>') + '</div>';
   }
   function fieldValues(p) { return p.fields.map(function (_, k) { return Number($('v-' + p.id + '-' + k).value); }); }
   function fieldChanged(p) {

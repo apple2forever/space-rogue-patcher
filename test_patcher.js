@@ -121,5 +121,32 @@ for (const ext of ['po', '2mg']) {
     SR.status(c, P('saveArmor')).s + '/' + SR.status(c, P('saveBeam')).s);
   check('5.25 부트(세이브 없음): 세이브 패치 해당 없음', SR.status(load('srogue1 copy.dsk'), P('saveCredits')).s === 'na');
 }
+// 9) 명성 · 세력 평판 (SAVE +0x327/+0x328, +0x32B..+0x32D signed)
+{
+  const d = load('800k/srogue_onedisk_base.po');
+  const cur = id => JSON.stringify(SR.current(d, P(id)));
+  const raw = (o, n) => Array.from({ length: n }, (_, i) => d.rd('SAVE', o + i));
+  check('새 게임: 명성 0 · 진행 5', cur('saveRepute') === '[0]' && d.rd('SAVE', 0x328) === 5, cur('saveRepute') + ' ' + d.rd('SAVE', 0x328));
+  check('새 게임 평판: 해적 0 / 길드 +1 / 제국 +1', cur('saveStanding') === '[0,1,1]', cur('saveStanding'));
+  SR.apply(d, P('saveRepute'), [2]);
+  check('명성 2 → 진행 14 (게임 승급과 동일)', JSON.stringify(raw(0x327, 2)) === '[2,14]', JSON.stringify(raw(0x327, 2)));
+  check('같은 명성 재기록 = 0바이트', SR.apply(d, P('saveRepute'), [2]) === 0);
+  SR.apply(d, P('saveRepute'), [1]);
+  check('명성 1 → 진행 0', JSON.stringify(raw(0x327, 2)) === '[1,0]', JSON.stringify(raw(0x327, 2)));
+  SR.apply(d, P('saveRepute'), [5]);
+  check('명성 5 → 진행 112', JSON.stringify(raw(0x327, 2)) === '[5,112]', JSON.stringify(raw(0x327, 2)));
+  SR.apply(d, P('saveRepute'), [0]);
+  check('명성 0 → 진행 5 (새 게임 값)', JSON.stringify(raw(0x327, 2)) === '[0,5]', JSON.stringify(raw(0x327, 2)));
+  SR.apply(d, P('saveStanding'), [-2, 2, -1]);
+  check('평판 −2/+2/−1 → FE 02 FF', JSON.stringify(raw(0x32B, 3)) === '[254,2,255]', JSON.stringify(raw(0x32B, 3)));
+  check('평판 부호 읽기', cur('saveStanding') === '[-2,2,-1]', cur('saveStanding'));
+  check('만치 평판(+0x32E)은 건드리지 않음', d.rd('SAVE', 0x32E) === 0xFE, d.rd('SAVE', 0x32E));
+  let code = ''; try { SR.apply(d, P('saveStanding'), [0, 3, 0]); } catch (e) { code = e.code; }
+  check('평판 +3 → value 오류', code === 'value', code);
+  code = ''; try { SR.apply(d, P('saveRepute'), [6]); } catch (e) { code = e.code; }
+  check('명성 6 → value 오류', code === 'value', code);
+  SR.apply(d, P('saveStanding'), [0, 1, 1]);
+  check('되돌리면 원래 세이브와 같음', fs.readFileSync(path.join(ROOT, '800k/srogue_onedisk_base.po')).equals(Buffer.from(d.b)));
+}
 console.log(fail ? `\n${fail}건 실패` : '\n전부 통과');
 process.exit(fail ? 1 : 0);
