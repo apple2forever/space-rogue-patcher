@@ -148,5 +148,31 @@ for (const ext of ['po', '2mg']) {
   SR.apply(d, P('saveStanding'), [0, 1, 1]);
   check('되돌리면 원래 세이브와 같음', fs.readFileSync(path.join(ROOT, '800k/srogue_onedisk_base.po')).equals(Buffer.from(d.b)));
 }
+// 10) Karonus 허브 (Q0 스테이션 10곳 + Karonus↔Zed N27 게이트) — 파이썬 make_karonus_hub.py와 같은 결과
+{
+  const fileBytes = (d, f) => Array.from({ length: d.files()[f].eof }, (_, i) => d.rd(f, i));
+  const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const hubRef = path.join(ROOT, 'srogue2-karonus-hub.dsk');
+  if (fs.existsSync(hubRef) && fs.existsSync(path.join(ROOT, 'srogue2.dsk'))) {
+    const d = load('srogue2.dsk'), ref = load('srogue2-karonus-hub.dsk');
+    check('허브: 작업 데이터 디스크 ready', SR.status(d, P('hub')).s === 'ready');
+    SR.apply(d, P('hub'));
+    check('허브: Q0·Q7 == make_karonus_hub.py 결과', same(fileBytes(d, 'Q0'), fileBytes(ref, 'Q0')) && same(fileBytes(d, 'Q7'), fileBytes(ref, 'Q7')));
+    check('허브: 적용 후 done, 재적용 0바이트', SR.status(d, P('hub')).s === 'done' && SR.apply(d, P('hub')) === 0);
+  }
+  for (const rel of ['srogue2 copy.dsk', '800k/srogue_onedisk_base.po']) {
+    const d = load(rel), before = Uint8Array.from(d.b);
+    check(`허브: ${rel} ready`, SR.status(d, P('hub')).s === 'ready');
+    const n = SR.apply(d, P('hub'));
+    const nm = o => String.fromCharCode(d.rd('Q0', o), d.rd('Q0', o + 1), d.rd('Q0', o + 2));
+    const names = [];
+    for (let i = 0; i < 32; i++) { const t = d.rd('Q0', 0x490 + i); if (t >= 0x10 && t <= 0x13) names.push(nm(0x520 + d.rd('Q0', 0x4B0 + i))); }
+    check(`허브: ${rel} 스테이션 12곳 이름`, names.sort().join() === 'L00,L01,L10,L11,L20,L30,L31,L40,L50,L51,L60,L70', names.join());
+    const gate = (q, x, y) => { for (let i = 0; i < 32; i++) if (d.rd(q, 0x490 + i) === 0x14 && d.rd(q, 0x410 + i) === x && d.rd(q, 0x430 + i) === y) { const o = 0x530 + d.rd(q, 0x4B0 + i); return [0, 1, 2, 3].map(k => d.rd(q, o + k)).join(','); } return null; };
+    check(`허브: ${rel} 게이트 쌍`, gate('Q0', 28, 4) === '7,10,5,1' && gate('Q7', 10, 5) === '0,28,4,1', gate('Q0', 28, 4) + ' / ' + gate('Q7', 10, 5));
+    const dq = ['Q0', 'Q7'].reduce((a, f) => a + Array.from({ length: 1536 }, (_, i) => d.fileAddr(f, i)).filter(x => d.b[x] !== before[x]).length, 0);
+    check(`허브: ${rel} Q0·Q7 밖은 그대로`, diffCount(d.b, before) === dq && dq === n, `diff ${diffCount(d.b, before)} q ${dq} n ${n}`);
+  }
+}
 console.log(fail ? `\n${fail}건 실패` : '\n전부 통과');
 process.exit(fail ? 1 : 0);

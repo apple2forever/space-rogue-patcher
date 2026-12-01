@@ -267,6 +267,7 @@ var SRPatch = (function () {
     { id: 'bay', group: 'code', ops: [{ file: 'SEG1', off: 0xFB5, orig: '15', patch: 'C9' }] },
     { id: 'armorNew', group: 'code', ops: [{ file: 'MAIN', off: 0xDE0, orig: '2C01', patch: '007D' }] },
     { id: 'gates', group: 'data', ops: gateOps },
+    { id: 'hub', group: 'data', kind: 'hub' },
     // SAVE offsets = runtime address − $12AE. fields: user-editable, prefilled from the save. fixed: one target value.
     { id: 'saveCredits', group: 'save', fields: [{ off: 0x325, size: 2, min: 0, max: 65535, unit: 'Cr' }] },
     { id: 'saveArmor', group: 'save', fixed: [{ off: 0x332, size: 2, value: 32000 }] },
@@ -318,6 +319,72 @@ var SRPatch = (function () {
   var CREDIT_LO = 0x1D3, CREDIT_HI = 0x1FB;    // PRODOS block-0 text (high ASCII)
   var CREDIT_ORIG = 'CDE9E3F2EFC4EFF3A0A8C3A9A0B1B9B8B9A0E2F9D4EFE4E4A0CDE9F4E3E8E5ECECA0D0EFF2F4E5F2';
 
+  // ---- Karonus hub: all stations in Karonus (Q0) + Karonus <-> Zed N27 gate (Q0, Q7) ----
+  // Same result as work/tools/make_karonus_hub.py. Q-file: X 0x410, Y 0x430, status 0x450, icon 0x470,
+  // type 0x490, param 0x4B0, scan word 0x4D0+2i; dock name = 0x520+param, gate record = 0x530+param.
+  // [L-file, type, icon, scan word, x, y] — templates copied from each station's original slot.
+  var HUB = [['L10', 0x13, 0x09, '04CF', 30, 2], ['L11', 0x10, 0x68, '02CF', 28, 2], ['L51', 0x10, 0x68, 'E8CE', 26, 2],
+    ['L31', 0x10, 0x68, 'F6CE', 24, 2], ['L50', 0x12, 0x0A, 'EACE', 22, 2], ['L60', 0x12, 0x0A, 'E2CE', 20, 2],
+    ['L30', 0x11, 0x08, 'D8CF', 18, 2], ['L70', 0x10, 0x68, 'DBCE', 16, 2], ['L20', 0x10, 0x68, 'D9CF', 14, 2],
+    ['L40', 0x10, 0x68, 'EFCE', 12, 2]];
+  var HUB_GATE = { k: [28, 4], z: [10, 5], ly: 1 };
+  var DOCK_T = [0x10, 0x11, 0x12, 0x13];
+  function qName(d, q, off) { var s = ''; for (var i = 0; i < 3; i++) s += String.fromCharCode(d.rd(q, off + i)); return s; }
+  // bytes taken by gate records / dock names, objects' cells, free slots
+  function qLayout(d, q) {
+    var taken = {}, cells = {}, free = [];
+    for (var i = 0; i < 32; i++) {
+      var t = d.rd(q, 0x490 + i), p = d.rd(q, 0x4B0 + i), x = d.rd(q, 0x410 + i), y = d.rd(q, 0x430 + i), k;
+      if (t === 0xFF) { if (i && x === 0xFF) free.push(i); continue; }
+      cells[x + ',' + y] = 1;
+      if (t === 0x14) for (k = 0; k < 4; k++) taken[0x530 + p + k] = 1;
+      else if (DOCK_T.indexOf(t) >= 0) for (k = 0; k < 4; k++) taken[0x520 + p + k] = 1;
+    }
+    return { taken: taken, cells: cells, free: free };
+  }
+  function hubStatus(d) {
+    if (!d.has('Q0') || !d.has('Q7')) return { s: 'na' };
+    if (d.files().Q0.eof !== 1536 || d.files().Q7.eof !== 1536) return { s: 'unknown', why: 'hub' };
+    var hasL10 = false;
+    for (var i = 0; i < 32; i++) if (DOCK_T.indexOf(d.rd('Q0', 0x490 + i)) >= 0 && qName(d, 'Q0', 0x520 + d.rd('Q0', 0x4B0 + i)) === 'L10') hasL10 = true;
+    if (hasL10) return { s: 'done', files: ['Q0', 'Q7'] };
+    if (qName(d, 'Q0', 0x405) !== 'Kar' || qName(d, 'Q7', 0x405) !== 'Zed') return { s: 'unknown', why: 'hub' };
+    var L0 = qLayout(d, 'Q0'), L7 = qLayout(d, 'Q7');
+    var cellsOk = HUB.every(function (h) { return !L0.cells[h[4] + ',' + h[5]]; }) && !L0.cells[HUB_GATE.k.join(',')] && !L7.cells[HUB_GATE.z.join(',')];
+    if (!cellsOk || L0.free.length < HUB.length + 1 || !L7.free.length) return { s: 'unknown', why: 'hub' };
+    return { s: 'ready', files: ['Q0', 'Q7'] };
+  }
+  function hubPut(d, q, i, x, y, st, icon, t, p, scan) {
+    var n = 0, w = [[0x410 + i, x], [0x430 + i, y], [0x450 + i, st], [0x470 + i, icon], [0x490 + i, t], [0x4B0 + i, p],
+      [0x4D0 + 2 * i, scan[0]], [0x4D1 + 2 * i, scan[1]]];
+    w.forEach(function (a) { if (d.rd(q, a[0]) !== a[1]) { d.wr(q, a[0], a[1]); n++; } });
+    return n;
+  }
+  function hubBytes(d, q, off, bytes) {
+    var n = 0;
+    bytes.forEach(function (v, k) { if (d.rd(q, off + k) !== v) { d.wr(q, off + k, v); n++; } });
+    return n;
+  }
+  function firstGap(taken, from) { for (var o = from; o + 4 <= 0x600; o += 4) if (!taken[o] && !taken[o + 1] && !taken[o + 2] && !taken[o + 3]) return o; throw err('cannot', { id: 'hub', why: 'hub' }); }
+  function hubGate(d, q, xy, dest, dxy, ly) {
+    var L = qLayout(d, q), off = firstGap(L.taken, 0x530), i = L.free[0];
+    return hubBytes(d, q, off, [dest, dxy[0], dxy[1], ly]) + hubPut(d, q, i, xy[0], xy[1], 0x00, 0x0C, 0x14, off - 0x530, [0xFF, 0xFF]);
+  }
+  function hubApply(d) {
+    var L = qLayout(d, 'Q0'), n = 0, gateEnd = 0x530;
+    for (var i = 0; i < 32; i++) if (d.rd('Q0', 0x490 + i) === 0x14) gateEnd = Math.max(gateEnd, 0x530 + d.rd('Q0', 0x4B0 + i) + 4);
+    var p = Math.max(0x18, gateEnd - 0x520);         // new names after the gate records (file 0x538+)
+    HUB.forEach(function (h, k) {
+      var nm = h[0].split('').map(function (c) { return c.charCodeAt(0); }).concat([0]);
+      n += hubBytes(d, 'Q0', 0x520 + p, nm);
+      n += hubPut(d, 'Q0', L.free[k], h[4], h[5], 0x80, h[2], h[1], p, hex(h[3]));
+      p += 4;
+    });
+    n += hubGate(d, 'Q0', HUB_GATE.k, 7, HUB_GATE.z, HUB_GATE.ly);
+    n += hubGate(d, 'Q7', HUB_GATE.z, 0, HUB_GATE.k, HUB_GATE.ly);
+    return n;
+  }
+
   function readHex(d, file, off, n) { var s = ''; for (var i = 0; i < n; i++) s += h2(d.rd(file, off + i)); return s; }
 
   // status: { s: 'na' | 'ready' | 'done' | 'unknown', why?: code, params?, files?, first? }
@@ -335,6 +402,7 @@ var SRPatch = (function () {
       if (cur !== STR_CTX) return { s: 'unknown', why: 'main1' };
       return { s: 'ready', first: first };
     }
+    if (p.kind === 'hub') return hubStatus(d);
     if (p.kind === 'credit') {
       if (!d.has('PRODOS')) return { s: 'na' };
       var txt = '';
@@ -371,6 +439,7 @@ var SRPatch = (function () {
     if (st.s === 'done' || st.s === 'na') return 0;
     if (st.s !== 'ready') throw err('cannot', { id: p.id, why: st.why, params: st.params });
     if (p.kind === 'strfix') { d.wr('MAIN1', 0x55A3, st.first & 255); d.wr('MAIN1', 0x55A8, st.first >> 8); return 2; }
+    if (p.kind === 'hub') return hubApply(d);
     if (p.kind === 'credit') { var o = hex(CREDIT_ORIG); for (var i = 0; i < o.length; i++) d.wr('PRODOS', CREDIT_LO + i, o[i]); return o.length; }
     if (p.kind === 'items') {
       if (!value || value.length !== ITEMS.length) throw err('value', { id: p.id, min: 0, max: 1 });
@@ -461,6 +530,9 @@ var I18N = {
     p_armorNew_d: 'A new game starts with 32000 maximum armor instead of 300. Repairs can fill it up to that.',
     p_gates: 'All wormholes 1 light-year',
     p_gates_d: 'Shortens all 18 Malir Gate wormholes to 1 light-year to save travel time.',
+    p_hub: 'Karonus hub: every station in Karonus',
+    p_hub_d: 'Adds the other ten docking stations to the starting system Karonus, in a row just below the start point (y = 2), plus a 1 light-year gate pair Karonus (28,4) ↔ Zed N27 (10,5) for hunting pirates and Manchi. Original stations and gates stay. The ending warp to Ja-Karn is unchanged. Start a new game afterwards.',
+    why_hub: 'The Karonus / Zed N27 data is not the expected layout (cells or slots already used).',
     p_saveCredits: 'Credits',
     p_saveCredits_d: 'Sets the credits in the saved game.',
     p_saveArmor: 'Max armor 32000',
@@ -545,6 +617,9 @@ var I18N = {
     p_armorNew_d: '새 게임을 최대 장갑 300 대신 32000으로 시작합니다. 수리하면 그만큼 채울 수 있습니다.',
     p_gates: '웜홀 길이 전부 1광년',
     p_gates_d: '말리르 게이트(웜홀) 18곳의 통과 거리를 모두 1광년으로 줄여 이동 시간을 아낍니다.',
+    p_hub: 'Karonus 허브: 모든 스테이션을 Karonus로',
+    p_hub_d: '다른 성계의 도킹 스테이션 10곳을 시작 성계 Karonus의 출발점 바로 아래(y = 2) 한 줄에 추가하고, 해적·만치 사냥용으로 Karonus (28,4) ↔ Zed N27 (10,5) 1광년 게이트를 놓습니다. 원래 스테이션과 게이트는 그대로이고, 엔딩(Ja-Karn 강제 워프)도 바뀌지 않습니다. 적용 후 새 게임으로 시작하세요.',
+    why_hub: 'Karonus / Zed N27 데이터가 예상과 다릅니다 (자리나 슬롯이 이미 사용 중).',
     p_saveCredits: '크레딧',
     p_saveCredits_d: '세이브의 보유 크레딧을 원하는 값으로 바꿉니다.',
     p_saveArmor: '최대 장갑 32000',
@@ -629,6 +704,9 @@ var I18N = {
     p_armorNew_d: 'ニューゲームを最大装甲 300 ではなく 32000 で始めます。修理するとそこまで回復できます。',
     p_gates: 'ワームホールをすべて 1 光年に',
     p_gates_d: 'Malir ゲート（ワームホール）18 か所の通過距離をすべて 1 光年に縮め、移動時間を節約します。',
+    p_hub: 'Karonus ハブ：全ステーションを Karonus に',
+    p_hub_d: 'ほかの星系のドッキングステーション 10 か所を、開始星系 Karonus の出発点のすぐ下（y = 2）に一列で追加し、海賊・マンチ狩り用に Karonus (28,4) ↔ Zed N27 (10,5) の 1 光年ゲートを置きます。元のステーションとゲートはそのまま、エンディング（Ja-Karn への強制ワープ）も変わりません。適用後はニューゲームで始めてください。',
+    why_hub: 'Karonus / Zed N27 のデータが想定と違います（位置やスロットが使用済み）。',
     p_saveCredits: 'クレジット',
     p_saveCredits_d: 'セーブデータの所持クレジットを指定した値にします。',
     p_saveArmor: '最大装甲 32000',
