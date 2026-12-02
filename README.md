@@ -23,7 +23,7 @@ For a two-disk set, patch each disk separately. Patches whose files are not on t
 | Game rules | No beam overheating · 200-slot missile bay · New Game max armor 32000 |
 | Voyage | All 18 Malir Gate wormholes shortened to 1 light-year |
 | Voyage | Karonus hub: the other ten docking stations added to the starting system Karonus, plus a 1 light-year Karonus ↔ Zed N27 gate (original stations, gates and ending unchanged) |
-| Saved game (Old Game) | Credits (any value 0–65535) · Max armor 32000 · Hidden beam level 5 · Missiles on board (0–255 each) · Repute (Unknown … Invincible) · Standing with pirates, Guild and Imperium (−2 hated … +2 ally) |
+| Saved game (Old Game) | Captain name (A–Z and spaces, up to 11) · Credits (any value 0–65535) · Max armor 32000 · Hidden beam level 5 · Missiles on board (0–255 each) · Repute (Unknown … Invincible) · Standing with pirates, Guild and Imperium (−2 hated … +2 ally) |
 | Inventory (Old Game) | Turn each of the 5 ship-equipment items and 16 personal possessions on or off (shows what the save holds now) |
 | Disk fixes (shown only when relevant) | Station-walking fix for merged single-disk images · Restore the original MicroDos title credit on the 800K release |
 
@@ -55,7 +55,7 @@ The patcher's own code is released under the [MIT License](LICENSE). It covers t
 - **사용법:** `index.html`을 엽니다(GitHub Pages 또는 로컬 파일). `?lang=ko`로 언어를 고정할 수 있습니다.
 - **1장 합치기:** `merge.html`에 갖고 계신 800K판 디스크 2장을 넣으면 바꿔 끼우지 않고 플레이하는 1장짜리 디스크를 만듭니다. 세이브는 그대로 옮겨지고, 결과물은 패처에서 더 고칠 수 있습니다.
 - **지원 이미지:** 800K 3.5"판 `.po`/`.2mg`(2장 세트 또는 1장 합본), 5.25"판 `.dsk`/`.do`/`.po`. 2장 세트는 디스크마다 따로 패치하세요.
-- **패치:** 빔 과열 없음, 미사일 베이 200칸, 새 게임 최대 장갑 32000, 웜홀 1광년, Karonus 허브(다른 스테이션 10곳을 시작 성계로 + Zed N27 직통 게이트), 세이브 크레딧·최대 장갑·빔 레벨 5·미사일 수·명성·세력 평판(해적/길드/제국), 인벤토리(함선 장비 5개·소지품 16개) 켜고 끄기, 1장 합본 도보 수정, 원래 저작권 문구 복원.
+- **패치:** 빔 과열 없음, 미사일 베이 200칸, 새 게임 최대 장갑 32000, 웜홀 1광년, Karonus 허브(다른 스테이션 10곳을 시작 성계로 + Zed N27 직통 게이트), 세이브 함장 이름·크레딧·최대 장갑·빔 레벨 5·미사일 수·명성·세력 평판(해적/길드/제국), 인벤토리(함선 장비 5개·소지품 16개) 켜고 끄기, 1장 합본 도보 수정, 원래 저작권 문구 복원.
 - 코드 패치는 원본 바이트가 정확히 맞을 때만 적용합니다. 세이브 패치는 이어하기(Old Game)에 반영됩니다.
 - 이 저장소에는 게임 파일이나 디스크 이미지가 없습니다. 본인의 이미지를 사용하세요.
 
@@ -69,7 +69,7 @@ The patcher's own code is released under the [MIT License](LICENSE). It covers t
 - **使い方：** `index.html` を開きます（GitHub Pages またはローカル）。`?lang=ja` で言語を固定できます。
 - **1枚にまとめる：** `merge.html` にお手持ちの 800K 版ディスク2枚を入れると、入れ替えなしで遊べる1枚のディスクを作ります。セーブデータはそのまま引き継ぎ、結果はパッチャーでさらに変更できます。
 - **対応イメージ：** 800K 3.5" 版 `.po`/`.2mg`（2枚組または1枚統合版）、5.25" 版 `.dsk`/`.do`/`.po`。2枚組は1枚ずつパッチしてください。
-- **パッチ：** ビーム過熱なし、ミサイルベイ 200 枠、ニューゲーム最大装甲 32000、ワームホール 1 光年、Karonus ハブ（ほかのステーション10か所を開始星系に＋Zed N27 直通ゲート）、セーブのクレジット・最大装甲・ビームレベル 5・ミサイル数・名声・勢力の評判（海賊／ギルド／帝国）、インベントリ（船の装備5種・所持品16種）のオン・オフ、1枚統合版の歩行修正、元の著作権表示の復元。
+- **パッチ：** ビーム過熱なし、ミサイルベイ 200 枠、ニューゲーム最大装甲 32000、ワームホール 1 光年、Karonus ハブ（ほかのステーション10か所を開始星系に＋Zed N27 直通ゲート）、セーブの艦長名・クレジット・最大装甲・ビームレベル 5・ミサイル数・名声・勢力の評判（海賊／ギルド／帝国）、インベントリ（船の装備5種・所持品16種）のオン・オフ、1枚統合版の歩行修正、元の著作権表示の復元。
 - コードのパッチは元のバイトが完全に一致するときだけ適用します。セーブのパッチは Old Game で反映されます。
 - このリポジトリにゲームファイルやディスクイメージは含まれていません。ご自身のイメージを使ってください。
 

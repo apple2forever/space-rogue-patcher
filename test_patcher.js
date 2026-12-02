@@ -174,5 +174,29 @@ for (const ext of ['po', '2mg']) {
     check(`허브: ${rel} Q0·Q7 밖은 그대로`, diffCount(d.b, before) === dq && dq === n, `diff ${diffCount(d.b, before)} q ${dq} n ${n}`);
   }
 }
+// 11) 함장 이름 (SAVE +0x30E = $15BC, 12바이트: 최대 11글자 + 0)
+{
+  for (const rel of ['srogue2 copy.dsk', '800k/srogue_onedisk_base.po']) {
+    const d = load(rel), before = Uint8Array.from(d.b), p = P('saveName');
+    const st = SR.status(d, p);
+    check(`이름: ${rel} ready, 현재 이름 읽기`, st.s === 'ready' && typeof st.cur[0] === 'string' && st.cur[0].length > 0, JSON.stringify(st));
+    check(`이름: ${rel} 같은 이름이면 0바이트`, SR.apply(d, p, [st.cur[0]]) === 0);
+    SR.apply(d, p, ['ZED HUNTER']);
+    const raw = Array.from({ length: 12 }, (_, i) => d.rd('SAVE', 0x30E + i));
+    check(`이름: ${rel} 기록 = ASCII + 0 채움`, JSON.stringify(raw) === JSON.stringify([...Buffer.from('ZED HUNTER'), 0, 0]), JSON.stringify(raw));
+    check(`이름: ${rel} 되읽기`, SR.current(d, p)[0] === 'ZED HUNTER');
+    const inName = Array.from({ length: 12 }, (_, i) => d.fileAddr('SAVE', 0x30E + i));
+    check(`이름: ${rel} 이름 칸 밖은 그대로`, Array.from(d.b).every((v, x) => v === before[x] || inName.includes(x)));
+    SR.apply(d, p, ['ABCDEFGHIJK']);
+    check(`이름: ${rel} 11글자 + 0`, SR.current(d, p)[0] === 'ABCDEFGHIJK' && d.rd('SAVE', 0x30E + 11) === 0 && d.rd('SAVE', 0x30E + 12) === before[d.fileAddr('SAVE', 0x30E + 12)]);
+    SR.apply(d, p, [st.cur[0]]);
+    check(`이름: ${rel} 되돌리면 원래 디스크와 같음`, diffCount(d.b, before) === 0, diffCount(d.b, before));
+    for (const bad of ['ABCDEFGHIJKL', 'R2D2', 'abc', '   ', '']) {
+      let code = ''; try { SR.apply(d, p, [bad]); } catch (e) { code = e.code; }
+      check(`이름: "${bad}" → name 오류`, code === 'name', code);
+    }
+  }
+  check('이름 정리: 소문자 → 대문자, 그 밖의 문자 제거, 11자', SR.cleanName('Han Solo-2 the 3rd!', 11) === 'HAN SOLO TH');
+}
 console.log(fail ? `\n${fail}건 실패` : '\n전부 통과');
 process.exit(fail ? 1 : 0);

@@ -82,6 +82,7 @@ header p { margin: 0; color: var(--muted); max-width: 64ch; }
 .patch .where { font: 12px var(--f-mono); color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
 .patch .val { display: flex; align-items: center; gap: 8px 22px; margin-top: 8px; flex-wrap: wrap; }
 .patch .val .f { display: flex; align-items: center; gap: 6px; }
+.patch .val input.name { width: 14ch; font-family: var(--f-mono); text-transform: uppercase; letter-spacing: .04em; }
 .patch .val .f.changed input { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .patch .val .now { font: 12px var(--f-mono); color: var(--muted); }
 .patch .val input { width: 110px; font: 500 14px var(--f-mono); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
@@ -269,6 +270,9 @@ var SRPatch = (function () {
     { id: 'gates', group: 'data', ops: gateOps },
     { id: 'hub', group: 'data', kind: 'hub' },
     // SAVE offsets = runtime address − $12AE. fields: user-editable, prefilled from the save. fixed: one target value.
+    // captain name $15BC-$15C7: IT $E7EA input takes ≤11 chars ($F9=$0B) + 0, INIT copies 12 bytes from $0200.
+    // keys: space, or ≥ $40 AND $5F (IT $EC06) → A-Z (plus @[\]^_, not offered here)
+    { id: 'saveName', group: 'save', fields: [{ off: 0x30E, size: 12, text: true, maxLen: 11 }] },
     { id: 'saveCredits', group: 'save', fields: [{ off: 0x325, size: 2, min: 0, max: 65535, unit: 'Cr' }] },
     { id: 'saveArmor', group: 'save', fixed: [{ off: 0x332, size: 2, value: 32000 }] },
     { id: 'saveBeam', group: 'save', fixed: [{ off: 0x336, size: 1, value: 5 }] },
@@ -290,7 +294,15 @@ var SRPatch = (function () {
     'ruby cube', "Tiwa's letter", 'psionic shield', 'microchip', "pilot's license", 'forged cargo papers',
     'amoebic lenses', 'blog globe', 'dilithium gem'];
   var EQUIP_N = 5;
+  var NAME_RE = /^[A-Z ]+$/;
+  // what the name prompt would accept from these keys: lowercase → uppercase, other keys are ignored
+  function cleanName(s, max) { return String(s).toUpperCase().replace(/[^A-Z ]/g, '').slice(0, max); }
   function readField(d, f) {
+    if (f.text) {
+      var s = '';
+      for (var i = 0; i < f.size; i++) { var c = d.rd('SAVE', f.off + i) & 127; if (!c) break; s += String.fromCharCode(c); }
+      return s;
+    }
     var v = d.rd('SAVE', f.off); if (f.size === 2) v |= d.rd('SAVE', f.off + 1) << 8;
     return f.signed && v > 127 ? v - 256 : v;
   }
@@ -299,6 +311,13 @@ var SRPatch = (function () {
   function reputeProgress(r) { return r === 0 ? 5 : r === 1 ? 0 : 7 << (r - 1); }
   function writeField(d, f, v) {
     var n = 0;
+    if (f.text) {
+      for (var i = 0; i < f.size; i++) {
+        var c = i < v.length ? v.charCodeAt(i) : 0;
+        if (d.rd('SAVE', f.off + i) !== c) { d.wr('SAVE', f.off + i, c); n++; }
+      }
+      return n;
+    }
     if (d.rd('SAVE', f.off) !== (v & 255)) { d.wr('SAVE', f.off, v & 255); n++; }
     if (f.size === 2 && d.rd('SAVE', f.off + 1) !== ((v >> 8) & 255)) { d.wr('SAVE', f.off + 1, (v >> 8) & 255); n++; }
     return n;
@@ -466,6 +485,10 @@ var SRPatch = (function () {
     if (!vals || vals.length !== p.fields.length) throw err('value', { id: p.id, min: p.fields[0].min, max: p.fields[0].max });
     p.fields.forEach(function (f, k) {
       var v = vals[k];
+      if (f.text) {
+        if (typeof v !== 'string' || !NAME_RE.test(v) || v.length > f.maxLen || !/[A-Z]/.test(v)) throw err('name', { id: p.id, max: f.maxLen });
+        return;
+      }
       if (typeof v !== 'number' || isNaN(v) || v !== Math.floor(v) || v < f.min || v > f.max) throw err('value', { id: p.id, min: f.min, max: f.max });
     });
     var before = p.progress !== undefined ? readField(d, p.fields[0]) : null;
@@ -486,7 +509,7 @@ var SRPatch = (function () {
     };
   }
 
-  return { reputeProgress: reputeProgress, Disk: Disk, PATCHES: PATCHES, GROUPS: GROUPS, ITEMS: ITEMS, EQUIP_N: EQUIP_N, readItems: readItems, current: current,
+  return { cleanName: cleanName, reputeProgress: reputeProgress, Disk: Disk, PATCHES: PATCHES, GROUPS: GROUPS, ITEMS: ITEMS, EQUIP_N: EQUIP_N, readItems: readItems, current: current,
            status: status, apply: apply, describe: describe };
 })();
 if (typeof module !== 'undefined') module.exports = SRPatch;
@@ -533,6 +556,10 @@ var I18N = {
     p_hub: 'Karonus hub: every station in Karonus',
     p_hub_d: 'Adds the other ten docking stations to the starting system Karonus, in a row just below the start point (y = 2), plus a 1 light-year gate pair Karonus (28,4) ↔ Zed N27 (10,5) for hunting pirates and Manchi. Original stations and gates stay. The ending warp to Ja-Karn is unchanged. Start a new game afterwards.',
     why_hub: 'The Karonus / Zed N27 data is not the expected layout (cells or slots already used).',
+    p_saveName: 'Captain name',
+    p_saveName_d: 'Renames the captain in the saved game.',
+    nameHint: 'A–Z and spaces, up to {max} letters (what the game’s name prompt accepts)',
+    e_name: '{title}: use A–Z and spaces only, 1 to {max} characters, with at least one letter.',
     p_saveCredits: 'Credits',
     p_saveCredits_d: 'Sets the credits in the saved game.',
     p_saveArmor: 'Max armor 32000',
@@ -620,6 +647,10 @@ var I18N = {
     p_hub: 'Karonus 허브: 모든 스테이션을 Karonus로',
     p_hub_d: '다른 성계의 도킹 스테이션 10곳을 시작 성계 Karonus의 출발점 바로 아래(y = 2) 한 줄에 추가하고, 해적·만치 사냥용으로 Karonus (28,4) ↔ Zed N27 (10,5) 1광년 게이트를 놓습니다. 원래 스테이션과 게이트는 그대로이고, 엔딩(Ja-Karn 강제 워프)도 바뀌지 않습니다. 적용 후 새 게임으로 시작하세요.',
     why_hub: 'Karonus / Zed N27 데이터가 예상과 다릅니다 (자리나 슬롯이 이미 사용 중).',
+    p_saveName: '함장 이름',
+    p_saveName_d: '세이브의 함장 이름을 바꿉니다.',
+    nameHint: 'A–Z와 공백, 최대 {max}글자 (게임의 이름 입력과 같은 규칙)',
+    e_name: '{title}: A–Z와 공백만, 1~{max}글자로, 글자를 하나 이상 넣어 주세요.',
     p_saveCredits: '크레딧',
     p_saveCredits_d: '세이브의 보유 크레딧을 원하는 값으로 바꿉니다.',
     p_saveArmor: '최대 장갑 32000',
@@ -707,6 +738,10 @@ var I18N = {
     p_hub: 'Karonus ハブ：全ステーションを Karonus に',
     p_hub_d: 'ほかの星系のドッキングステーション 10 か所を、開始星系 Karonus の出発点のすぐ下（y = 2）に一列で追加し、海賊・マンチ狩り用に Karonus (28,4) ↔ Zed N27 (10,5) の 1 光年ゲートを置きます。元のステーションとゲートはそのまま、エンディング（Ja-Karn への強制ワープ）も変わりません。適用後はニューゲームで始めてください。',
     why_hub: 'Karonus / Zed N27 のデータが想定と違います（位置やスロットが使用済み）。',
+    p_saveName: '艦長名',
+    p_saveName_d: 'セーブデータの艦長名を変えます。',
+    nameHint: 'A–Z と空白、最大 {max} 文字（ゲームの名前入力と同じ規則）',
+    e_name: '{title}：A–Z と空白だけで 1〜{max} 文字、英字を 1 つ以上入れてください。',
     p_saveCredits: 'クレジット',
     p_saveCredits_d: 'セーブデータの所持クレジットを指定した値にします。',
     p_saveArmor: '最大装甲 32000',
@@ -773,6 +808,7 @@ var I18N = {
   function errText(e) {
     if (!e || !e.code) return String(e && e.message || e);
     if (e.code === 'cannot') return t('p_' + e.params.id) + ': ' + t('why_' + e.params.why, e.params.params);
+    if (e.code === 'name') return t('e_name', { title: t('p_' + e.params.id), max: e.params.max });
     if (e.code === 'value') return t('e_value', { title: t('p_' + e.params.id), min: e.params.min, max: e.params.max });
     return t('err_' + e.code, e.params);
   }
@@ -872,7 +908,9 @@ var I18N = {
       var val = values[id] !== undefined ? values[id] : has ? cur[k] : '';
       var changed = has && String(val) !== String(cur[k]);
       var label = f.nameKey ? t(f.nameKey) : f.name || t('valueLabel'), ctl;
-      if (f.choices) {
+      if (f.text) {
+        ctl = '<input type="text" class="name" id="' + id + '" maxlength="' + f.maxLen + '" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(val) + '"' + (enabled ? '' : ' disabled') + '>';
+      } else if (f.choices) {
         var opts = [];
         for (var v = f.min; v <= f.max; v++) opts.push(v);
         if (val !== '' && opts.indexOf(Number(val)) < 0) opts.unshift(Number(val));   // out-of-range value already in the save
@@ -885,10 +923,13 @@ var I18N = {
       }
       return '<span class="f' + (changed ? ' changed' : '') + '"><label for="' + id + '">' + esc(label) + '</label>' + ctl +
         (f.unit ? '<span class="d">' + esc(f.unit) + '</span>' : '') +
-        (has ? '<span class="now">' + esc(t('f_now', { cur: f.choices && I18N.en['ch_' + f.choices + '_' + cur[k]] ? t('ch_' + f.choices + '_' + cur[k]) : cur[k] })) + '</span>' : '') + '</span>';
-    }).join('') + (p.fields[0].choices ? '' : '<span class="d">(' + p.fields[0].min + '–' + p.fields[0].max + ')</span>') + '</div>';
+        (has ? '<span class="now">' + esc(t('f_now', { cur: f.text ? (cur[k] || '—') : f.choices && I18N.en['ch_' + f.choices + '_' + cur[k]] ? t('ch_' + f.choices + '_' + cur[k]) : cur[k] })) + '</span>' : '') + '</span>';
+    }).join('') + (p.fields[0].text ? '<span class="d">' + esc(t('nameHint', { max: p.fields[0].maxLen })) + '</span>' :
+      p.fields[0].choices ? '' : '<span class="d">(' + p.fields[0].min + '–' + p.fields[0].max + ')</span>') + '</div>';
   }
-  function fieldValues(p) { return p.fields.map(function (_, k) { return Number($('v-' + p.id + '-' + k).value); }); }
+  function fieldValues(p) {
+    return p.fields.map(function (f, k) { var v = $('v-' + p.id + '-' + k).value; return f.text ? SRPatch.cleanName(v, f.maxLen) : Number(v); });
+  }
   function fieldChanged(p) {
     var cur = disk && SRPatch.current(disk, p);
     if (!cur) return false;
@@ -940,6 +981,8 @@ var I18N = {
     var m = e.target.id && e.target.id.match(/^v-(\w+)-(\d+)$/);
     if (m && disk) {
       var p = SRPatch.PATCHES.filter(function (x) { return x.id === m[1]; })[0], cur = SRPatch.current(disk, p);
+      var fd = p.fields[+m[2]];
+      if (fd.text) { var cl = SRPatch.cleanName(e.target.value, fd.maxLen); if (cl !== e.target.value) e.target.value = cl; }
       e.target.parentNode.className = 'f' + (cur && String(e.target.value) !== String(cur[+m[2]]) ? ' changed' : '');
       var main = $('p-' + p.id); if (main && !main.disabled) main.checked = fieldChanged(p);
     }
