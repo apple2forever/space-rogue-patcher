@@ -342,10 +342,18 @@ var SRPatch = (function () {
   // Same result as work/tools/make_karonus_hub.py. Q-file: X 0x410, Y 0x430, status 0x450, icon 0x470,
   // type 0x490, param 0x4B0, scan word 0x4D0+2i; dock name = 0x520+param, gate record = 0x530+param.
   // [L-file, type, icon, scan word, x, y] — templates copied from each station's original slot.
-  var HUB = [['L10', 0x13, 0x09, '04CF', 30, 2], ['L11', 0x10, 0x68, '02CF', 28, 2], ['L51', 0x10, 0x68, 'E8CE', 26, 2],
-    ['L31', 0x10, 0x68, 'F6CE', 24, 2], ['L50', 0x12, 0x0A, 'EACE', 22, 2], ['L60', 0x12, 0x0A, 'E2CE', 20, 2],
-    ['L30', 0x11, 0x08, 'D8CF', 18, 2], ['L70', 0x10, 0x68, 'DBCE', 16, 2], ['L20', 0x10, 0x68, 'D9CF', 14, 2],
-    ['L40', 0x10, 0x68, 'EFCE', 12, 2]];
+  // Positions follow the gate-network map (work/docs/site/gate-network.html); y grows upward.
+  // Order kept from the first (y = 2 row) version, so an old hub disk is just moved.
+  var HUB = [['L10', 0x13, 0x09, '04CF', 11, 9], ['L11', 0x10, 0x68, '02CF', 13, 9], ['L51', 0x10, 0x68, 'E8CE', 25, 14],
+    ['L31', 0x10, 0x68, 'F6CE', 10, 22], ['L50', 0x12, 0x0A, 'EACE', 23, 14], ['L60', 0x12, 0x0A, 'E2CE', 26, 19],
+    ['L30', 0x11, 0x08, 'D8CF', 8, 22], ['L70', 0x10, 0x68, 'DBCE', 27, 6], ['L20', 0x10, 0x68, 'D9CF', 5, 13],
+    ['L40', 0x10, 0x68, 'EFCE', 16, 18]];
+  var HUB_MOVE = [['L00', 7, 6]];                  // Hiathra Starbase → Karonus corner (MiCon I is already there)
+  // asteroid cells cleared around Hiathra's new spot: [x, y, original tile]; map row 0 = y 31
+  var HUB_CLEAR = [[6, 4, 119], [7, 4, 118], [6, 5, 118], [7, 5, 119], [8, 5, 118], [9, 5, 119], [6, 6, 14], [7, 6, 118],
+    [8, 6, 119], [9, 6, 118], [12, 6, 119], [6, 7, 118], [7, 7, 119], [8, 7, 118], [9, 7, 119], [10, 7, 118],
+    [6, 8, 119], [7, 8, 118], [6, 9, 118]];
+  var HUB_BLANK = 125, HUB_STORM = 0x64;
   var HUB_GATE = { k: [28, 4], z: [10, 5], ly: 1 };
   var DOCK_T = [0x10, 0x11, 0x12, 0x13];
   function qName(d, q, off) { var s = ''; for (var i = 0; i < 3; i++) s += String.fromCharCode(d.rd(q, off + i)); return s; }
@@ -355,22 +363,42 @@ var SRPatch = (function () {
     for (var i = 0; i < 32; i++) {
       var t = d.rd(q, 0x490 + i), p = d.rd(q, 0x4B0 + i), x = d.rd(q, 0x410 + i), y = d.rd(q, 0x430 + i), k;
       if (t === 0xFF) { if (i && x === 0xFF) free.push(i); continue; }
-      cells[x + ',' + y] = 1;
+      cells[x + ',' + y] = i;
       if (t === 0x14) for (k = 0; k < 4; k++) taken[0x530 + p + k] = 1;
       else if (DOCK_T.indexOf(t) >= 0) for (k = 0; k < 4; k++) taken[0x520 + p + k] = 1;
     }
     return { taken: taken, cells: cells, free: free };
   }
+  function dockSlot(d, q, name) {
+    for (var i = 0; i < 32; i++) if (DOCK_T.indexOf(d.rd(q, 0x490 + i)) >= 0 && qName(d, q, 0x520 + d.rd(q, 0x4B0 + i)) === name) return i;
+    return -1;
+  }
+  function hasGate(d, q, xy, dest) {
+    for (var i = 0; i < 32; i++)
+      if (d.rd(q, 0x490 + i) === 0x14 && d.rd(q, 0x410 + i) === xy[0] && d.rd(q, 0x430 + i) === xy[1] && d.rd(q, 0x530 + d.rd(q, 0x4B0 + i)) === dest) return true;
+    return false;
+  }
+  function tileOff(x, y) { return (31 - y) * 32 + x; }
   function hubStatus(d) {
     if (!d.has('Q0') || !d.has('Q7')) return { s: 'na' };
     if (d.files().Q0.eof !== 1536 || d.files().Q7.eof !== 1536) return { s: 'unknown', why: 'hub' };
-    var hasL10 = false;
-    for (var i = 0; i < 32; i++) if (DOCK_T.indexOf(d.rd('Q0', 0x490 + i)) >= 0 && qName(d, 'Q0', 0x520 + d.rd('Q0', 0x4B0 + i)) === 'L10') hasL10 = true;
-    if (hasL10) return { s: 'done', files: ['Q0', 'Q7'] };
     if (qName(d, 'Q0', 0x405) !== 'Kar' || qName(d, 'Q7', 0x405) !== 'Zed') return { s: 'unknown', why: 'hub' };
-    var L0 = qLayout(d, 'Q0'), L7 = qLayout(d, 'Q7');
-    var cellsOk = HUB.every(function (h) { return !L0.cells[h[4] + ',' + h[5]]; }) && !L0.cells[HUB_GATE.k.join(',')] && !L7.cells[HUB_GATE.z.join(',')];
-    if (!cellsOk || L0.free.length < HUB.length + 1 || !L7.free.length) return { s: 'unknown', why: 'hub' };
+    var L0 = qLayout(d, 'Q0'), L7 = qLayout(d, 'Q7'), mine = {}, done = true, need = 0, ok = true, i;
+    var all = HUB.map(function (h) { return [h[0], h[4], h[5]]; }).concat(HUB_MOVE);
+    all.forEach(function (h) { var j = dockSlot(d, 'Q0', h[0]); if (j >= 0) mine[j] = 1; });
+    all.forEach(function (h, k) {
+      var j = dockSlot(d, 'Q0', h[0]), c = L0.cells[h[1] + ',' + h[2]];
+      if (j < 0) { if (k >= HUB.length) ok = false; need++; done = false; }
+      else if (d.rd('Q0', 0x410 + j) !== h[1] || d.rd('Q0', 0x430 + j) !== h[2]) done = false;
+      if (c !== undefined && !mine[c]) ok = false;
+    });
+    var g0 = hasGate(d, 'Q0', HUB_GATE.k, 7), g7 = hasGate(d, 'Q7', HUB_GATE.z, 0);
+    if (!g0) { need++; done = false; if (L0.cells[HUB_GATE.k.join(',')] !== undefined) ok = false; }
+    if (!g7) { done = false; if (!L7.free.length || L7.cells[HUB_GATE.z.join(',')] !== undefined) ok = false; }
+    for (i = 0; i < 32; i++) if (d.rd('Q0', 0x490 + i) === HUB_STORM) done = false;
+    HUB_CLEAR.forEach(function (c) { if (d.rd('Q0', tileOff(c[0], c[1])) === c[2]) done = false; });
+    if (done) return { s: 'done', files: ['Q0', 'Q7'] };
+    if (!ok || L0.free.length < need) return { s: 'unknown', why: 'hub' };
     return { s: 'ready', files: ['Q0', 'Q7'] };
   }
   function hubPut(d, q, i, x, y, st, icon, t, p, scan) {
@@ -384,23 +412,31 @@ var SRPatch = (function () {
     bytes.forEach(function (v, k) { if (d.rd(q, off + k) !== v) { d.wr(q, off + k, v); n++; } });
     return n;
   }
+  function hubMove(d, q, i, x, y) { return hubBytes(d, q, 0x410 + i, [x]) + hubBytes(d, q, 0x430 + i, [y]); }
   function firstGap(taken, from) { for (var o = from; o + 4 <= 0x600; o += 4) if (!taken[o] && !taken[o + 1] && !taken[o + 2] && !taken[o + 3]) return o; throw err('cannot', { id: 'hub', why: 'hub' }); }
   function hubGate(d, q, xy, dest, dxy, ly) {
     var L = qLayout(d, q), off = firstGap(L.taken, 0x530), i = L.free[0];
     return hubBytes(d, q, off, [dest, dxy[0], dxy[1], ly]) + hubPut(d, q, i, xy[0], xy[1], 0x00, 0x0C, 0x14, off - 0x530, [0xFF, 0xFF]);
   }
+  // Same steps and order as make_karonus_hub.py: stations (move or add), Hiathra, gate pair, then tidy.
   function hubApply(d) {
-    var L = qLayout(d, 'Q0'), n = 0, gateEnd = 0x530;
-    for (var i = 0; i < 32; i++) if (d.rd('Q0', 0x490 + i) === 0x14) gateEnd = Math.max(gateEnd, 0x530 + d.rd('Q0', 0x4B0 + i) + 4);
+    var L = qLayout(d, 'Q0'), n = 0, gateEnd = 0x530, i;
+    for (i = 0; i < 32; i++) if (d.rd('Q0', 0x490 + i) === 0x14) gateEnd = Math.max(gateEnd, 0x530 + d.rd('Q0', 0x4B0 + i) + 4);
     var p = Math.max(0x18, gateEnd - 0x520);         // new names after the gate records (file 0x538+)
-    HUB.forEach(function (h, k) {
+    HUB.forEach(function (h) {
+      var j = dockSlot(d, 'Q0', h[0]);
+      if (j >= 0) { n += hubMove(d, 'Q0', j, h[4], h[5]); return; }
       var nm = h[0].split('').map(function (c) { return c.charCodeAt(0); }).concat([0]);
       n += hubBytes(d, 'Q0', 0x520 + p, nm);
-      n += hubPut(d, 'Q0', L.free[k], h[4], h[5], 0x80, h[2], h[1], p, hex(h[3]));
+      n += hubPut(d, 'Q0', L.free.shift(), h[4], h[5], 0x80, h[2], h[1], p, hex(h[3]));
       p += 4;
     });
-    n += hubGate(d, 'Q0', HUB_GATE.k, 7, HUB_GATE.z, HUB_GATE.ly);
-    n += hubGate(d, 'Q7', HUB_GATE.z, 0, HUB_GATE.k, HUB_GATE.ly);
+    HUB_MOVE.forEach(function (h) { n += hubMove(d, 'Q0', dockSlot(d, 'Q0', h[0]), h[1], h[2]); });
+    if (!hasGate(d, 'Q0', HUB_GATE.k, 7)) n += hubGate(d, 'Q0', HUB_GATE.k, 7, HUB_GATE.z, HUB_GATE.ly);
+    if (!hasGate(d, 'Q7', HUB_GATE.z, 0)) n += hubGate(d, 'Q7', HUB_GATE.z, 0, HUB_GATE.k, HUB_GATE.ly);
+    for (i = 0; i < 32; i++) if (d.rd('Q0', 0x490 + i) === HUB_STORM)          // ion storms → empty slots
+      n += hubPut(d, 'Q0', i, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0x00, [0xFF, 0xFF]);
+    HUB_CLEAR.forEach(function (c) { var o = tileOff(c[0], c[1]); if (d.rd('Q0', o) === c[2]) n += hubBytes(d, 'Q0', o, [HUB_BLANK]); });
     return n;
   }
 
@@ -554,7 +590,7 @@ var I18N = {
     p_gates: 'All wormholes 1 light-year',
     p_gates_d: 'Shortens all 18 Malir Gate wormholes to 1 light-year to save travel time.',
     p_hub: 'Karonus hub: every station in Karonus',
-    p_hub_d: 'Adds the other ten docking stations to the starting system Karonus, in a row just below the start point (y = 2), plus a 1 light-year gate pair Karonus (28,4) ↔ Zed N27 (10,5) for hunting pirates and Manchi. Original stations and gates stay. The ending warp to Ja-Karn is unchanged. Start a new game afterwards.',
+    p_hub_d: 'Adds the other ten docking stations to the starting system Karonus, each placed where its home system sits on the gate-network map (Hiathra Starbase moves to the Karonus corner; the four Karonus ion storms and the asteroids at the new Hiathra spot are removed), plus a 1 light-year gate pair Karonus (28,4) ↔ Zed N27 (10,5) for hunting pirates and Manchi. Original gates stay; a disk with the older one-row hub is re-laid out. The ending warp to Ja-Karn is unchanged. Start a new game afterwards.',
     why_hub: 'The Karonus / Zed N27 data is not the expected layout (cells or slots already used).',
     p_saveName: 'Captain name',
     p_saveName_d: 'Renames the captain in the saved game.',
@@ -645,7 +681,7 @@ var I18N = {
     p_gates: '웜홀 길이 전부 1광년',
     p_gates_d: '말리르 게이트(웜홀) 18곳의 통과 거리를 모두 1광년으로 줄여 이동 시간을 아낍니다.',
     p_hub: 'Karonus 허브: 모든 스테이션을 Karonus로',
-    p_hub_d: '다른 성계의 도킹 스테이션 10곳을 시작 성계 Karonus의 출발점 바로 아래(y = 2) 한 줄에 추가하고, 해적·만치 사냥용으로 Karonus (28,4) ↔ Zed N27 (10,5) 1광년 게이트를 놓습니다. 원래 스테이션과 게이트는 그대로이고, 엔딩(Ja-Karn 강제 워프)도 바뀌지 않습니다. 적용 후 새 게임으로 시작하세요.',
+    p_hub_d: '다른 성계의 도킹 스테이션 10곳을 시작 성계 Karonus에, 게이트 네트워크 지도에서 각 성계가 있는 자리에 맞춰 추가하고(Hiathra Starbase는 Karonus 자리로 옮기고, Karonus의 이온 스톰 4개와 새 Hiathra 자리의 소행성은 지웁니다), 해적·만치 사냥용으로 Karonus (28,4) ↔ Zed N27 (10,5) 1광년 게이트를 놓습니다. 원래 게이트는 그대로이고, 예전 한 줄 배치 허브 디스크는 새 배치로 옮겨지며, 엔딩(Ja-Karn 강제 워프)도 바뀌지 않습니다. 적용 후 새 게임으로 시작하세요.',
     why_hub: 'Karonus / Zed N27 데이터가 예상과 다릅니다 (자리나 슬롯이 이미 사용 중).',
     p_saveName: '함장 이름',
     p_saveName_d: '세이브의 함장 이름을 바꿉니다.',
@@ -736,7 +772,7 @@ var I18N = {
     p_gates: 'ワームホールをすべて 1 光年に',
     p_gates_d: 'Malir ゲート（ワームホール）18 か所の通過距離をすべて 1 光年に縮め、移動時間を節約します。',
     p_hub: 'Karonus ハブ：全ステーションを Karonus に',
-    p_hub_d: 'ほかの星系のドッキングステーション 10 か所を、開始星系 Karonus の出発点のすぐ下（y = 2）に一列で追加し、海賊・マンチ狩り用に Karonus (28,4) ↔ Zed N27 (10,5) の 1 光年ゲートを置きます。元のステーションとゲートはそのまま、エンディング（Ja-Karn への強制ワープ）も変わりません。適用後はニューゲームで始めてください。',
+    p_hub_d: 'ほかの星系のドッキングステーション 10 か所を、ゲートネットワーク図で各星系がある位置に合わせて開始星系 Karonus に追加し（Hiathra Starbase は Karonus の位置へ移し、Karonus のイオンストーム 4 つと Hiathra の新しい位置の小惑星は消します）、海賊・マンチ狩り用に Karonus (28,4) ↔ Zed N27 (10,5) の 1 光年ゲートを置きます。元のゲートはそのまま、以前の一列配置のハブディスクは新しい配置に移され、エンディング（Ja-Karn への強制ワープ）も変わりません。適用後はニューゲームで始めてください。',
     why_hub: 'Karonus / Zed N27 のデータが想定と違います（位置やスロットが使用済み）。',
     p_saveName: '艦長名',
     p_saveName_d: 'セーブデータの艦長名を変えます。',

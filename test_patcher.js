@@ -159,8 +159,16 @@ for (const ext of ['po', '2mg']) {
     SR.apply(d, P('hub'));
     check('허브: Q0·Q7 == make_karonus_hub.py 결과', same(fileBytes(d, 'Q0'), fileBytes(ref, 'Q0')) && same(fileBytes(d, 'Q7'), fileBytes(ref, 'Q7')));
     check('허브: 적용 후 done, 재적용 0바이트', SR.status(d, P('hub')).s === 'done' && SR.apply(d, P('hub')) === 0);
+    // 예전(y=2 한 줄) 허브 디스크 → 새 배치로 옮기면 같은 결과
+    const oldHub = 'srogue2-karonus-hub.dsk.bak-pre-relayout';
+    if (fs.existsSync(path.join(ROOT, oldHub))) {
+      const o = load(oldHub);
+      check('허브: 예전 한 줄 배치 디스크 ready', SR.status(o, P('hub')).s === 'ready');
+      SR.apply(o, P('hub'));
+      check('허브: 예전 디스크 재배치 Q0·Q7 == 새 결과', same(fileBytes(o, 'Q0'), fileBytes(ref, 'Q0')) && same(fileBytes(o, 'Q7'), fileBytes(ref, 'Q7')));
+    }
   }
-  for (const rel of ['srogue2 copy.dsk', '800k/srogue_onedisk_base.po']) {
+  for (const rel of ['srogue2 copy.dsk', '800k/srogue_onedisk_base.po', '800k/Space Rogue 2.2mg']) {
     const d = load(rel), before = Uint8Array.from(d.b);
     check(`허브: ${rel} ready`, SR.status(d, P('hub')).s === 'ready');
     const n = SR.apply(d, P('hub'));
@@ -169,6 +177,12 @@ for (const ext of ['po', '2mg']) {
     for (let i = 0; i < 32; i++) { const t = d.rd('Q0', 0x490 + i); if (t >= 0x10 && t <= 0x13) names.push(nm(0x520 + d.rd('Q0', 0x4B0 + i))); }
     check(`허브: ${rel} 스테이션 12곳 이름`, names.sort().join() === 'L00,L01,L10,L11,L20,L30,L31,L40,L50,L51,L60,L70', names.join());
     const gate = (q, x, y) => { for (let i = 0; i < 32; i++) if (d.rd(q, 0x490 + i) === 0x14 && d.rd(q, 0x410 + i) === x && d.rd(q, 0x430 + i) === y) { const o = 0x530 + d.rd(q, 0x4B0 + i); return [0, 1, 2, 3].map(k => d.rd(q, o + k)).join(','); } return null; };
+    const at = nmL => { for (let i = 0; i < 32; i++) { const t = d.rd('Q0', 0x490 + i); if (t >= 0x10 && t <= 0x13 && nm(0x520 + d.rd('Q0', 0x4B0 + i)) === nmL) return d.rd('Q0', 0x410 + i) + ',' + d.rd('Q0', 0x430 + i); } return null; };
+    const want = { L00: '7,6', L01: '4,7', L10: '11,9', L11: '13,9', L20: '5,13', L30: '8,22', L31: '10,22', L40: '16,18', L50: '23,14', L51: '25,14', L60: '26,19', L70: '27,6' };
+    check(`허브: ${rel} 스테이션 좌표 (지도 배치)`, Object.keys(want).every(k => at(k) === want[k]), Object.keys(want).map(k => k + '=' + at(k)).join(' '));
+    const storms = Array.from({ length: 32 }, (_, i) => d.rd('Q0', 0x490 + i)).filter(t => t === 0x64).length;
+    const rocks = [[6, 4], [9, 5], [7, 6], [12, 6], [10, 7], [6, 9]].filter(([x, y]) => d.rd('Q0', (31 - y) * 32 + x) !== 125).length;
+    check(`허브: ${rel} 이온 스톰 0개, Hiathra 자리 소행성 정리, 블랙홀 칸 유지`, storms === 0 && rocks === 0 && d.rd('Q0', (31 - 5) * 32 + 10) === 11, `storms ${storms} rocks ${rocks}`);
     check(`허브: ${rel} 게이트 쌍`, gate('Q0', 28, 4) === '7,10,5,1' && gate('Q7', 10, 5) === '0,28,4,1', gate('Q0', 28, 4) + ' / ' + gate('Q7', 10, 5));
     const dq = ['Q0', 'Q7'].reduce((a, f) => a + Array.from({ length: 1536 }, (_, i) => d.fileAddr(f, i)).filter(x => d.b[x] !== before[x]).length, 0);
     check(`허브: ${rel} Q0·Q7 밖은 그대로`, diffCount(d.b, before) === dq && dq === n, `diff ${diffCount(d.b, before)} q ${dq} n ${n}`);
